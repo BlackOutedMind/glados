@@ -1,0 +1,32 @@
+# GLaDOS host layout. Read by the request orchestrator on the management server.
+#
+# Routing:
+#   - One GPU host free  -> it runs LLM + TTS + STT.
+#   - Both GPU hosts free -> split: one runs the LLM, the other runs TTS + STT.
+#   - The todo markdown lives on the host that runs the LLM (todo.path below).
+
+orchestrator:
+  host: 192.168.1.110
+  role: management        # Home Assistant, Discord bot, Open WebUI, orchestrator. No heavy compute.
+  default_llm_host: desktop   # TODO: confirm which GPU host is the default LLM host
+
+gpu_hosts:
+  desktop:
+    address: 192.168.1.90
+    gpu: RTX 5050
+    os: nixos
+    can_run: [llm, tts, stt]
+    todo:
+      path: /var/lib/glados/todo/TODO.md
+  tesla:
+    address: 192.168.1.140
+    gpu: Tesla P4
+    os: debian-docker
+    media_host: true      # all media lives here
+    can_run: [llm, tts, stt]
+    todo:
+      path: /srv/glados/todo/TODO.md   # bind-mounted into the LLM container
+
+todo:
+  template: todo/TODO.md  # seeded onto the LLM host if the file doesn't exist
+  default_category: Home
