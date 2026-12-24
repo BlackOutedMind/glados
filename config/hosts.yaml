@@ -6,7 +6,7 @@
 #   - The desktop is only free while its busy file is absent (see availability below).
 #     While it is busy, new requests go to the Tesla P4, running ones finish, and
 #     the desktop's LLM is unloaded. So the P4 must be able to run LLM + TTS + STT alone.
-#   - The todo markdown lives on the host that runs the LLM (todo.path below).
+#   - There is one todo markdown, on the Tesla P4, whichever host runs the LLM (todo below).
 
 orchestrator:
   host: 192.168.1.110
@@ -26,17 +26,15 @@ gpu_hosts:
     availability:         # written by hosts/desktop/ai-node-busy.sh; thresholds are set in the .nix
       busy_file: /var/lib/ai-node/busy   # exists = busy, contents = reason; read by the node's brain
       when_busy: tesla    # GPU host that takes new requests
-    todo:
-      path: /var/lib/glados/todo/TODO.md
   tesla:
     address: 192.168.1.140
     gpu: Tesla P4
     os: debian-docker
     media_host: true      # all media lives here
     can_run: [llm, tts, stt]
-    todo:
-      path: /srv/glados/todo/TODO.md   # bind-mounted into the LLM container
 
 todo:
-  template: todo/TODO.md  # seeded onto the LLM host if the file doesn't exist
+  host: tesla             # the only copy; the desktop's LLM uses this one too
+  path: /srv/glados/todo/TODO.md
+  template: todo/TODO.md  # seeded onto that host if the file doesn't exist
   default_category: Home
