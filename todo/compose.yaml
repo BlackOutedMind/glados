@@ -1,0 +1,13 @@
+# Todo service: run on the Tesla P4 VM, where the list lives. See README.md.
+services:
+  todo:
+    build: .
+    image: glados-todo
+    restart: unless-stopped
+    user: "${TODO_UID:-1000}:${TODO_GID:-1000}"   # the owner of the folder below
+    ports:
+      - "${TODO_PORT:-8771}:8771"
+    environment:
+      TODO_TOKEN: ${TODO_TOKEN:?Set TODO_TOKEN in todo/.env}
+    volumes:
+      - ${TODO_DIR:-/srv/glados/todo}:/data      # holds TODO.md

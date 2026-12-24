@@ -35,6 +35,10 @@ Needs Open WebUI 0.13.5 or later. Tested with Open WebUI 0.14.3 and Ollama 0.40.
 
 Run step 3 again after changing a prompt or `chat.toml`. It overwrites edits made to these models in the web UI.
 
+## Todo list
+
+Set `TODO_TOKEN` when running `apply.py` and both models can use the todo list. Set up the service first: `todo/README.md`.
+
 ## Voice and Call Mode
 
 `apply.py --voice` sends Open WebUI's speech and transcription to the GLaDOS voice, using `voice.toml`. Set up the voice itself first: `voice/README.md`.

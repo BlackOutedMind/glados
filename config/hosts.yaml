@@ -46,3 +46,4 @@ todo:
   path: /srv/glados/todo/TODO.md
   template: todo/TODO.md  # seeded onto that host if the file doesn't exist
   default_category: Home
+  service: http://192.168.1.140:8771   # todo/compose.yaml; Open WebUI calls it, wherever the LLM runs

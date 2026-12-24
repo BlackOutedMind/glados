@@ -32,7 +32,7 @@ base_model = "gemma4:e4b-it-qat"
 prompt = ["persona/glados.md", "persona/capabilities.md"]   # joined in order
 
 [chat.params]
-temperature = 1.0
+temperature = 0.3   # at 1.0 she often said a task was added without calling the tool
 top_p = 0.95
 top_k = 64
 num_ctx = 8192
@@ -50,3 +50,11 @@ prompt = ["persona/glados-coding.md", "persona/capabilities.md"]
 temperature = 1.0
 top_p = 0.95
 num_ctx = 8192      # fits 8 GB as is; README.md says how to get 16384
+
+# Her todo list. Both models get it when TODO_TOKEN is set; see todo/README.md.
+[todo]
+id = "glados-todo"
+name = "GLaDOS todo list"
+url = "http://192.168.1.140:8771"   # the Tesla P4, as Open WebUI reaches it
+prompt = "persona/todo.md"          # added after the other prompts when it is on
+prompt_off = "persona/todo-off.md"  # and when it is off

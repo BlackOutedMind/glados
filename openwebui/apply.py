@@ -5,7 +5,8 @@
   apply.py            create or update the two models and the router
   apply.py --voice    only set the speech settings from voice.toml
 
-Needs OPENWEBUI_URL and OPENWEBUI_API_KEY (an admin's key). Only the ids named
+Needs OPENWEBUI_URL and OPENWEBUI_API_KEY (an admin's key). Set TODO_TOKEN as
+well to give her the todo list. Only the ids named
 in chat.toml are touched; other models and routers are left alone. The speech
 settings are shared by every model, so --voice is separate.
 Python 3.11+, standard library only.
@@ -32,20 +33,22 @@ def load_config(path):
     return config
 
 
-def build_model(section):
-    system = "\n\n".join((ROOT / p).read_text(encoding="utf-8").strip() for p in section["prompt"])
+def build_model(section, todo, todo_on):
+    prompts = [*section["prompt"], todo["prompt" if todo_on else "prompt_off"]]
+    system = "\n\n".join((ROOT / p).read_text(encoding="utf-8").strip() for p in prompts)
     return {
         "id": section["id"],
         "name": section["name"],
         "base_model_id": section["base_model"],
         "params": {**section.get("params", {}), "system": system},
         # Hidden from the model picker; the router is the one to pick.
-        # Open WebUI's built-in tools stay off: her prompt says she has none, and
+        # Open WebUI's built-in tools stay off: she isn't told about them, and
         # their definitions would eat into an 8k context.
         "meta": {
             "description": section["description"],
             "hidden": True,
             "capabilities": {"builtin_tools": False},
+            "toolIds": [f"server:{todo['id']}"] if todo_on else [],
         },
         "is_active": True,
     }
@@ -64,6 +67,19 @@ def build_router(config):
             ],
         },
         "config": {},
+    }
+
+
+def build_tool_server(todo, token):
+    # Without access grants, only Open WebUI admins can use it.
+    return {
+        "url": todo["url"].rstrip("/"),
+        "path": "openapi.json",
+        "type": "openapi",
+        "auth_type": "bearer",
+        "key": token,
+        "config": {"enable": True},
+        "info": {"id": todo["id"], "name": todo["name"], "description": "The one todo list, on the Tesla P4"},
     }
 
 
@@ -133,7 +149,9 @@ def apply_voice(args):
 
 def apply_chat(args):
     config = load_config(args.config)
-    models = [build_model(config["chat"]), build_model(config["code"])]
+    token = os.environ.get("TODO_TOKEN")
+    todo = config["todo"]
+    models = [build_model(config[part], todo, bool(token)) for part in ("chat", "code")]
     router = build_router(config)
 
     if args.show:
@@ -150,13 +168,23 @@ def apply_chat(args):
     if missing:
         sys.exit(f"Open WebUI doesn't list: {', '.join(missing)}. Pull or import them, or edit {args.config.name}.")
 
+    # Also a full list, so keep the others. Without a token, ours is taken out.
+    servers = call(url, key, "GET", "/api/v1/configs/tool_servers")["TOOL_SERVER_CONNECTIONS"]
+    others = [s for s in servers if (s.get("info") or {}).get("id") != todo["id"]]
+    ours = []
+    if token:
+        ours = [build_tool_server(todo, token)]
+        call(url, key, "POST", "/api/v1/configs/tool_servers/verify", ours[0])  # stops here if it can't be reached
+    if servers != others + ours:
+        call(url, key, "POST", "/api/v1/configs/tool_servers", {"TOOL_SERVER_CONNECTIONS": others + ours})
+
     call(url, key, "POST", "/api/v1/models/import", {"models": models})
 
     # The endpoint replaces the whole list, so keep the routers that aren't ours.
     routers = call(url, key, "GET", "/api/v1/configs/router_models")["ROUTER_MODELS"]
     routers = [r for r in routers if r["id"] != router["id"]] + [router]
     call(url, key, "POST", "/api/v1/configs/router_models", {"ROUTER_MODELS": routers})
-    print(f"Done. Pick \"{router['name']}\" in Open WebUI.")
+    print(f"Done. Pick \"{router['name']}\" in Open WebUI. Todo list: {'on' if token else 'off, TODO_TOKEN is not set'}.")
 
 
 if __name__ == "__main__":
