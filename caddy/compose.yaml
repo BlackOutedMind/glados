@@ -1,0 +1,19 @@
+# HTTPS in front of Open WebUI: run on the management server. See README.md.
+services:
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      SITE_IP: ${SITE_IP:-192.168.1.110}
+      SITE_NAME: ${SITE_NAME:-glados.home.arpa}
+      OPENWEBUI_ADDRESS: ${OPENWEBUI_ADDRESS:?Set OPENWEBUI_ADDRESS in caddy/.env, such as 192.168.1.110:3000}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - data:/data      # holds the certificate authority; losing it means trusting a new one everywhere
+      - config:/config
+
+volumes:
+  data:
+  config:

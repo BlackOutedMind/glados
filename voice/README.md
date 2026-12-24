@@ -41,7 +41,7 @@ Measured in the container on 4 CPU cores: 1 to 2 seconds for 4 to 8 seconds of s
 
 4. Open a GLaDOS chat and press the voice mode button.
 
-**Call Mode needs HTTPS.** Browsers block the microphone on a plain `http://192.168.1.110` address. [Open WebUI's guide](https://docs.openwebui.com/reference/https/) covers the options, such as a reverse proxy or Tailscale.
+**Call Mode needs HTTPS.** Browsers block the microphone on a plain `http://192.168.1.110` address. Set it up with `caddy/README.md`.
 
 To use the desktop as a spare, repeat step 1 there. The bridge already lists it second.
 

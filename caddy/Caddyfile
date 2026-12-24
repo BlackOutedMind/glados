@@ -1,0 +1,15 @@
+# HTTPS for Open WebUI, so browsers allow the microphone in Call Mode.
+# Caddy signs the certificate itself; see README.md for trusting it on your devices.
+{
+	# Browsers don't name the site when it is opened by IP address.
+	default_sni {$SITE_IP}
+	# Only the HTTPS port is published, so port 80 stays free.
+	auto_https disable_redirects
+	# In a container this would only reach the container itself.
+	skip_install_trust
+}
+
+https://{$SITE_IP}, https://{$SITE_NAME} {
+	tls internal
+	reverse_proxy {$OPENWEBUI_ADDRESS}
+}
