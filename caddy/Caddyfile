@@ -1,15 +1,16 @@
 # HTTPS for Open WebUI, so browsers allow the microphone in Call Mode.
-# Caddy signs the certificate itself; see README.md for trusting it on your devices.
+# The certificate comes from Let's Encrypt. Caddy proves the name is yours by
+# making a temporary DNS record at Cloudflare, so nothing is opened to the internet.
 {
-	# Browsers don't name the site when it is opened by IP address.
-	default_sni {$SITE_IP}
 	# Only the HTTPS port is published, so port 80 stays free.
 	auto_https disable_redirects
-	# In a container this would only reach the container itself.
-	skip_install_trust
 }
 
-https://{$SITE_IP}, https://{$SITE_NAME} {
-	tls internal
+https://{$SITE_NAME} {
+	tls {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+		# Ask public DNS about that record, not a home DNS server that may answer for the domain itself.
+		resolvers 1.1.1.1 1.0.0.1
+	}
 	reverse_proxy {$OPENWEBUI_ADDRESS}
 }

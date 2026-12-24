@@ -1,48 +1,48 @@
 # HTTPS for Open WebUI
 
-Browsers only allow the microphone on HTTPS pages, so Call Mode needs this. Caddy runs on the management server, in front of Open WebUI, and only on your network. Your current `http://` address keeps working.
+Browsers only allow the microphone on HTTPS pages, so Call Mode needs this. Caddy runs on the management server, in front of Open WebUI. It gets a normal certificate for a name under your domain, so there's nothing to install on your devices.
 
-Caddy signs the certificate itself, because public certificates need a domain name. Each device has to trust Caddy once.
+**She stays on your home network.** The name points at a private address that can't be reached from the internet, and no router port is opened. Caddy proves the domain is yours by making a temporary DNS record at Cloudflare. Your current `http://` address keeps working.
+
+The examples use `glados.example.com`. Use your own domain instead.
 
 ## Install
 
-1. On the management server, in this folder, with the port Open WebUI uses now:
+1. In Cloudflare, under the domain's DNS records, add:
+
+   | Type | Name | IPv4 address | Proxy status |
+   | --- | --- | --- | --- |
+   | A | `glados` | `192.168.1.110` | DNS only (grey cloud) |
+
+2. In Cloudflare, create an API token under My Profile > API Tokens. The "Edit zone DNS" template fits. Give it `Zone > DNS > Edit` and `Zone > Zone > Read`, for this one domain only.
+
+3. On the management server, create `.env` in this folder. Git ignores it, so your domain and token stay out of the repo.
 
    ```bash
-   echo 'OPENWEBUI_ADDRESS=192.168.1.110:<port>' > .env
-   docker compose up -d
+   SITE_NAME=glados.example.com
+   CLOUDFLARE_API_TOKEN=<token>
+   OPENWEBUI_ADDRESS=192.168.1.110:<port Open WebUI uses now>
+   ```
+
+   ```bash
+   chmod 600 .env
+   docker compose up -d --build
+   docker compose logs -f     # wait for "certificate obtained successfully"
    ```
 
    If something already uses port 443, add `HTTPS_PORT=8443` to `.env` and put `:8443` after the address below.
 
-2. Copy out the certificate to trust:
+4. Open `https://glados.example.com` at home, sign in, open a GLaDOS chat and press the voice mode button.
 
-   ```bash
-   docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt glados-ca.crt
-   ```
+Caddy renews the certificate by itself, so keep the token valid.
 
-3. Send `glados-ca.crt` to each device you'll talk to her from, and trust it there:
+## If it doesn't work
 
-   | Device | Where |
-   | --- | --- |
-   | Chrome or Chromium on Linux, NixOS included | Settings > Privacy and security > Security > Manage certificates, import it as an authority |
-   | Firefox | Settings > Privacy & Security > View Certificates > Authorities > Import, tick "identify websites" |
-   | Android | Settings, search for "CA certificate", install it |
-   | iPhone, iPad | Open the file, install the profile in Settings, then turn it on in General > About > Certificate Trust Settings |
-   | Windows | Open the file, install it in "Trusted Root Certification Authorities" |
-   | macOS | Add it in Keychain Access and set it to "Always Trust" |
+- **The name doesn't resolve at home:** some routers block public names that point at private addresses ("DNS rebind protection"). Allow the domain there, or add the name to your home DNS server.
+- **No certificate:** the log says why. "Invalid request headers" or an authentication error means the token is wrong or lacks a permission.
+- **Opening `https://192.168.1.110` fails:** the certificate is for the name only.
 
-   Restart the browser afterwards.
+## Good to know
 
-4. Open `https://192.168.1.110`, sign in, open a GLaDOS chat and press the voice mode button.
-
-Only share `glados-ca.crt`. The private key stays in the `data` volume: anyone who has it can pose as any website to devices that trust this certificate. Don't delete that volume, or every device has to trust a new certificate. This one lasts ten years, and Caddy renews the rest by itself.
-
-## Settings in `.env`
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `OPENWEBUI_ADDRESS` | none, required | Where Open WebUI answers now. Not `localhost`, which is the Caddy container itself |
-| `SITE_IP` | `192.168.1.110` | The management server |
-| `SITE_NAME` | `glados.home.arpa` | Also works, once your router's DNS points that name at the management server |
-| `HTTPS_PORT` | `443` | |
+- Anyone can look up the name and see that it points at `192.168.1.110`, and certificate names are listed publicly. That doesn't let them in. To keep the address out of public DNS, skip step 1 and add the name to your home DNS server.
+- `OPENWEBUI_ADDRESS` can't be `localhost`, which is the Caddy container itself.
