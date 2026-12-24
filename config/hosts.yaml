@@ -32,6 +32,14 @@ gpu_hosts:
     os: debian-docker
     media_host: true      # all media lives here
     can_run: [llm, tts, stt]
+    ports:
+      tts: 10201          # Wyoming, voice/compose.yaml
+      stt: 10301          # Wyoming, voice/compose.yaml
+
+voice:                    # see voice/README.md
+  node_order: [tesla, desktop]   # first one that accepts; set as TTS_NODES/STT_NODES in voice/compose.bridge.yaml
+  device: cpu             # leaves the P4's memory to the LLM
+  bridge: http://192.168.1.110:8770/v1   # what Open WebUI calls
 
 todo:
   host: tesla             # the only copy; the desktop's LLM uses this one too

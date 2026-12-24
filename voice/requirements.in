@@ -1,0 +1,10 @@
+# Direct dependencies of server.py, except torch (its build depends on the GPU; see Dockerfile).
+# After a change: uv pip compile requirements.in -o requirements.txt --python-version 3.12 --torch-backend cpu --no-emit-package torch
+style-bert-vits2==2.5.0
+wyoming==1.12.0
+faster-whisper==1.2.1
+av<19              # faster-whisper 1.2.1 fails with av 19
+transformers==5.27.1
+nltk==3.10.4
+sentencepiece
+torch==2.13.0
