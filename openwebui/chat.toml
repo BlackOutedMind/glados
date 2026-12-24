@@ -1,0 +1,52 @@
+# GLaDOS text chat in Open WebUI. Pushed by openwebui/apply.py.
+#
+# "base_model" is a model id exactly as Open WebUI lists it. Where that model
+# runs (desktop, Tesla P4, or the orchestrator in front of both) is Open WebUI's
+# own connection setting, so nothing here names a host. If the connection has a
+# prefix id, include it: "prefix.gemma4:e4b-it-qat".
+
+# What you pick in Open WebUI. It chooses one of the two models below.
+[router]
+id = "glados"
+name = "GLaDOS"
+description = "Runs the homelab. Tolerates you."
+# Case-insensitive regex. Open WebUI tests it against every message in the chat,
+# hers included, so a chat that turns to code stays on the coding model.
+code_pattern = '''(?x)
+  ```
+| \b(python|javascript|typescript|powershell|dockerfile|docker[ -]compose|sql|regex|nix\ flake|makefile)\b
+| \b(bash|shell|python|java|rust|go|nix|nixos|lua|ruby|php|css|html|yaml|json|c\+\+|c\#)\s+(code|script|function|module|class|program|one-?liner|config|file|syntax|command)\b
+| \b(write|create|make|give|build|fix|debug|refactor|optimi[sz]e|review|explain|test)\b[^.?!\n]{0,40}\b(code|function|program|unit\ tests?|one-?liner|algorithm|api|cron\ ?job|systemd\ (unit|service|timer))\b
+| \bscripts?\s+(that|to|which|for)\b
+| \b(in|using|with)\s+(rust|golang|java|c\+\+|c\#|kotlin|lua|ruby|php|css|html)(?!\w)
+| \b(traceback|stack\ ?trace|syntax\ ?error|type\ ?error|segfault|compiler\ error|merge\ conflict|git\ (commit|rebase|merge|push|pull|branch|diff))\b
+'''
+
+# General chat. The voice, Discord and Home Assistant steps should call this id
+# directly, so they always get the spoken style.
+[chat]
+id = "glados-chat"
+name = "GLaDOS (chat)"
+description = "GLaDOS, spoken style, for everything except code."
+base_model = "gemma4:e4b-it-qat"
+prompt = ["persona/glados.md", "persona/capabilities.md"]   # joined in order
+
+[chat.params]
+temperature = 1.0
+top_p = 0.95
+top_k = 64
+num_ctx = 8192
+think = false       # one to three sentences don't need a reasoning pass
+
+# Coding, only reached through the router.
+[code]
+id = "glados-code"
+name = "GLaDOS (code)"
+description = "GLaDOS with code blocks allowed."
+base_model = "k2-horizon:7b"   # imported by hand, see README.md
+prompt = ["persona/glados-coding.md", "persona/capabilities.md"]
+
+[code.params]
+temperature = 1.0
+top_p = 0.95
+num_ctx = 8192      # fits 8 GB as is; README.md says how to get 16384
