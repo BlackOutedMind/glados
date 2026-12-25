@@ -8,7 +8,10 @@ copy is removed, so nothing runs twice. For Ollama's /api/chat only.
 """
 
 import json
+import logging
 import re
+
+log = logging.getLogger("glados-orchestrator")
 
 STRING = re.compile(r'<\|"\|>(.*?)<\|"\|>|"((?:[^"\\]|\\.)*)"|\'((?:[^\'\\]|\\.)*)\'', re.DOTALL)
 WRAPPING = re.compile(r"^(?:[\s`*]|<\|?tool_(?:code|call)\|?>|tool_code\b|json\b|call:|print\()*")
@@ -42,6 +45,26 @@ def _arguments(text, strings):
         return None
 
 
+def _loose(text, keys):
+    """The arguments in a line without brackets: 'domain: ["light"], name: "Lamp"', 'item="milk"' or 'name.Lamp'."""
+    if not keys:
+        return None
+    text, strings = _hide_strings(text)
+    found = list(re.finditer(rf"(?:^|(?<=[\s.,]))({'|'.join(map(re.escape, keys))})[ \t]*(?:[=:.]|(?=[\[\0]))[ \t]*", text))
+    if not found or found[0].start():
+        return None
+    arguments = {}
+    for match, end in zip(found, [m.start() for m in found[1:]] + [len(text)]):
+        value = text[match.end():end].strip(" \t,.`")
+        if not value:
+            return None
+        try:
+            arguments[match[1]] = json.loads(re.sub(r"\0(\d+)\0", lambda m: json.dumps(strings[int(m[1])]), value))
+        except ValueError:
+            arguments[match[1]] = re.sub(r"\0(\d+)\0", lambda m: strings[int(m[1])], value)
+    return arguments
+
+
 def _known(names):
     """Every way she may write a tool's name. Home Assistant's are like script__play, and she drops the prefix."""
     short = [n.rpartition("__")[2] for n in names]
@@ -57,8 +80,8 @@ def parse(content, names):
     return _read(content, names)[0]
 
 
-def _read(content, names):
-    """The calls the text begins with, and the text after them."""
+def _read(content, names, parameters=None):
+    """The calls the text begins with, and the text after them. `parameters` are the names of each tool's arguments."""
     known = _known(names)
     start = WRAPPING.match(content).end()
     if content[start:start + 1] == "{":
@@ -70,12 +93,10 @@ def _read(content, names):
         if found.get("name") not in known or not isinstance(arguments, dict):
             return [], content
         return [(known[found["name"]], arguments)], AFTER_CALL.sub("", content[end:])
-    # name item="milk", without any brackets, on a line of its own or with the arguments below it
-    if line := re.match(rf"({_pattern(known)})(?:[ \t]+|:?[ \t]*\n)([A-Za-z_]\w*[ \t]*[=:][ \t]*\S[^\n]*)(?:\n|$)", content[start:]):
-        text, strings = _hide_strings(line[2].rstrip(" `"))
-        arguments = _arguments(re.sub(r"[ \t]+([A-Za-z_]\w*[ \t]*[=:])", r", \1", text), strings)
-        if arguments is not None:
-            return [(known[line[1]], arguments)], AFTER_CALL.sub("", content[start + line.end():])
+    if match := re.match(rf"({_pattern(known)})(?:[.:,][ \t]*\n?|[ \t]+|[ \t]*\n)[ \t]*([^\n]+)", content[start:]):
+        arguments = _loose(match[2], (parameters or {}).get(known[match[1]]))
+        if arguments:
+            return [(known[match[1]], arguments)], AFTER_CALL.sub("", content[start + match.end():])
     text, strings = _hide_strings(content[start:])
     quoted = [m[0] for m in STRING.finditer(content[start:])]
     calls, call = [], re.compile(rf"[\s`,;]*({_pattern(known)})\s*([({{])")
@@ -133,7 +154,7 @@ class Offer:
 
     def settle(self, content):
         """(calls to make, text to show) for a whole answer without real calls."""
-        calls, rest = _read(content, self.names)
+        calls, rest = _read(content, self.names, self.types)
         calls = [(name, self._fit(name, arguments)) for name, arguments in calls]
         if calls:
             new = [c for c in calls if c not in self.made and (c[1] or c[0] not in self.made_names)]
@@ -144,7 +165,10 @@ class Offer:
         if name in self.made_names:
             return [], rest
         # Without arguments there's no telling what she meant, unless the tool takes none.
-        return ([(name, {})], "") if name in self.plain else ([], NOT_DONE)
+        if name in self.plain:
+            return [(name, {})], ""
+        log.warning("Can't read this written call: %r", content[:200])
+        return [], NOT_DONE
 
     def _fit(self, name, arguments):
         """She sometimes sends ["Kitchen light"] where a text is wanted, or a text where a list is. Callers refuse both."""
@@ -171,7 +195,7 @@ class Offer:
         return {**answer, "message": {**message, "tool_calls": calls}}
 
     def begins_with_call(self, content):
-        return bool(parse(content, self.names) or _bare(content, self.names)[0])
+        return bool(_read(content, self.names, self.types)[0] or _bare(content, self.names)[0])
 
 
 def undecided(content, names):
@@ -179,7 +203,7 @@ def undecided(content, names):
     known, rest = _known(names), content[WRAPPING.match(content).end():]
     if not rest:
         return len(content) < LONGEST_WRAPPING
-    if rest[0] == "{" or re.match(rf"(?:{_pattern(known)})[`*]*\s*(?:$|[({{]|:?\s*[A-Za-z_]\w*[ \t]*(?:$|[=:]))", rest) or _bare(content, names)[0]:
+    if rest[0] == "{" or re.match(rf"(?:{_pattern(known)})[`*]*\s*(?:$|[({{]|[A-Za-z_]\w*[ \t]*(?:$|[=:.]))", rest) or _bare(content, names)[0]:
         return True
     return len(rest) < LONGEST_WRAPPING and any(o.startswith(rest) for o in [*known, "<tool_code>", "<|tool_call>", "tool_code", "call:"])
 

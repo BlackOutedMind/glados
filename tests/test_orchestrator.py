@@ -357,9 +357,6 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
         "list_todos{}": [("list_todos", {})],
         "add_todo{item: milk}\nadd_todo{item: eggs}": [("add_todo", {"item": "milk"}), ("add_todo", {"item": "eggs"})],
         '{"name": "play_music", "arguments": {"query": "x"}}': [("play_music", {"query": "x"})],
-        'add_todo item="buy, x=1 milk" n=2\nDone.': [("add_todo", {"item": "buy, x=1 milk", "n": 2})],
-        "add_todo\nitem: \"milk\"\nI added it.": [("add_todo", {"item": "milk"})],
-        "add_todo item=milk": [("add_todo", {"item": "milk"})],
         "Oh. It's you.": [], "list_todos is a tool.": [], "add_todo{item": [], '{"name": "other"}': [], "": [],
     }
 
@@ -422,6 +419,28 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
                                         "tool_calls": [c for p in pieces for c in p["message"].get("tool_calls", [])]}):
                     self.assertEqual(message["content"], shown)
                     self.assertEqual([(c["function"]["name"], c["function"]["arguments"]) for c in message.get("tool_calls") or []], calls)
+
+    async def test_calls_without_brackets(self):
+        off, light = "intent__HassTurnOff", {"domain": ["light"], "name": "Kitchen light"}
+        offer = toolcalls.Offer({"tools": [
+            {"function": {"name": off, "parameters": {"properties": {"name": {"type": "string"}, "domain": {"type": "array"}}}}},
+            {"function": {"name": "add_todo", "parameters": {"properties": {"item": {"type": "string"}, "n": {"type": "integer"}}}}}]})
+        for text, call in {   # the first four are Gemma's own
+            off + '.domain: ["light"], name: ["Kitchen light"]\nThe light is off.': (off, light),
+            off + '.domain: ["light"], name: "Kitchen light"\nThe light is off.': (off, light),
+            off + '.domain["light"].name["Kitchen light"]\nThe light is off.': (off, light),
+            off + ".domain.light.name.Kitchen light\nThe light is off.": (off, light),
+            'add_todo item="buy, n=1 milk" n=2\nDone.': ("add_todo", {"item": "buy, n=1 milk", "n": 2}),
+            'add_todo\nitem: "milk"\nI added it.': ("add_todo", {"item": "milk"}),
+            "add_todo item=oat milk": ("add_todo", {"item": "oat milk"}),
+            off + ". Note: the light is off.": None, "add_todo is for items: milk": None,
+        }.items():
+            with self.subTest(text):
+                pieces = await self.stream(text, offer)
+                for message in (toolcalls.fix_whole({"message": {"content": text}}, offer)["message"],
+                                {"tool_calls": [c for p in pieces for c in p["message"].get("tool_calls", [])]}):
+                    got = [(c["function"]["name"], c["function"]["arguments"]) for c in message.get("tool_calls") or []]
+                    self.assertEqual(got, [call] if call else [])
 
     async def test_written_copy_beside_the_real_call(self):
         for text in ("intent__HassTurnOff. Off.", "intent__HassTurnOff{name: Lamp}"):
