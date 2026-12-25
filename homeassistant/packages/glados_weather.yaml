@@ -1,4 +1,5 @@
-# Gives her the weather forecast, from Home Assistant's own Open-Meteo integration.
+# Gives her the weather forecast from Open-Meteo: at home through Home Assistant's own
+# integration, and for any other place by asking Open-Meteo directly.
 # Assist can only see the current weather of a weather entity, so this script reads the
 # forecast too. todo/server.py runs it as well, for chat and Discord.
 # Copy to <Home Assistant config>/packages/. See homeassistant/README.md.
@@ -6,52 +7,154 @@
 # The days are made from the hourly forecast: the integration's daily one uses UTC days,
 # which start and end at the wrong hour everywhere else.
 
+rest_command:
+  glados_find_place:
+    url: "https://geocoding-api.open-meteo.com/v1/search?name={{ place | urlencode }}&count=10&language=en&format=json"
+    timeout: 15
+  glados_place_weather:
+    url: >-
+      https://api.open-meteo.com/v1/forecast?latitude={{ latitude }}&longitude={{ longitude }}&timezone=auto&forecast_days=7&current=temperature_2m,weather_code,wind_speed_10m&hourly=temperature_2m,weather_code,precipitation,wind_gusts_10m&temperature_unit={{ temperature_unit }}&wind_speed_unit={{ wind_speed_unit }}&precipitation_unit={{ precipitation_unit }}
+    timeout: 20
+
 script:
   glados_weather:
     alias: Weather forecast
     description: >-
-      Reads the weather at home now and the forecast for the coming days, for "what's the weather?", "will it rain tomorrow?" or
-      "do I need a jacket?". Takes no arguments. Answer only what the user asked, from the returned message.
+      Reads the weather now and the forecast for the coming days, at home or in any city, for "what's the weather?", "will it rain
+      tomorrow?" or "what's the weather in San Francisco?". Answer only what the user asked, from the returned message.
     mode: queued
+    fields:
+      place:
+        name: Place
+        description: >-
+          Leave out for home. Only if the user named a city: its full English name, such as London, or Paris, Texas.
+        example: San Francisco
+        required: false
+        selector:
+          text:
     sequence:
       - variables:
           entity: "{{ integration_entities('open_meteo') | select('match', 'weather\\.') | first | default('') }}"
-      - if: "{{ entity == '' }}"
+          asked: >-
+            {%- set words = place | default('', true) | string | trim -%}
+            {{ '' if words | lower in ['home', 'at home', 'my home', 'house', 'my house', 'here', 'outside', 'local', 'current location', 'my location', 'none', 'null'] else words }}
+          units:
+            temperature: "{{ state_attr(entity, 'temperature_unit') or '°C' }}"
+            wind: "{{ state_attr(entity, 'wind_speed_unit') or 'km/h' }}"
+            precipitation: "{{ state_attr(entity, 'precipitation_unit') or 'mm' }}"
+          report: null
+          problem: ""
+      - choose:
+          # todo/server.py sets away for people who may not know the weather at home.
+          - conditions: "{{ asked == '' and away | default(false) }}"
+            sequence:
+              - variables:
+                  problem: No city was named. Ask them which city.
+          - conditions: "{{ asked == '' and entity == '' }}"
+            sequence:
+              - variables:
+                  problem: The weather is unknown. Open-Meteo is not set up in Home Assistant, or it does not answer.
+          - conditions: "{{ asked == '' }}"
+            sequence:
+              - action: weather.get_forecasts
+                target:
+                  entity_id: "{{ entity }}"
+                data:
+                  type: hourly
+                response_variable: answer
+                continue_on_error: true
+              - variables:
+                  report: >-
+                    {%- set rows = namespace(all=[]) -%}
+                    {%- if has_value(entity) -%}
+                      {%- for h in ((answer | default({}, true)).get(entity) or {}).get('forecast') or [] -%}
+                        {%- set rows.all = rows.all + [{'time': as_local(as_datetime(h.datetime)).strftime('%Y-%m-%dT%H:%M'),
+                          'condition': h.condition, 'temperature': h.temperature, 'precipitation': h.precipitation, 'gusts': h.wind_gust_speed}] -%}
+                      {%- endfor -%}
+                    {%- endif -%}
+                    {{ {'where': 'at home', 'today': now().strftime('%Y-%m-%dT00:00'), 'hours': rows.all,
+                        'now': {'condition': states(entity), 'temperature': state_attr(entity, 'temperature'), 'wind': state_attr(entity, 'wind_speed')}} }}
+        default:
+          - action: rest_command.glados_find_place
+            data:
+              place: "{{ asked }}"
+            response_variable: places
+            continue_on_error: true
+          - variables:
+              found: >-
+                {%- set results = ((places | default({}, true)).get('content') or {}).get('results') or [] -%}
+                {%- set exact = results | selectattr('name', 'search', '^' ~ (asked.split(',')[0] | trim | regex_replace('[^\\w ]', '.')) ~ '$', true) | list -%}
+                {#- Without a place of exactly that name, the biggest: "NYC" is New York. -#}
+                {%- set sized = results | selectattr('population', 'defined') | sort(attribute='population', reverse=true) | list -%}
+                {{ (exact or sized or results) | first | default({}) }}
+          - if: "{{ not found }}"
+            then:
+              - variables:
+                  problem: >-
+                    {%- if (places | default({}, true)).get('status') == 200 -%}
+                      No place called {{ asked }} was found. Ask them for the city's full name.
+                    {%- else -%}
+                      The weather is unknown. Open-Meteo does not answer.
+                    {%- endif -%}
+            else:
+              - action: rest_command.glados_place_weather
+                data:
+                  latitude: "{{ found.latitude }}"
+                  longitude: "{{ found.longitude }}"
+                  temperature_unit: "{{ 'fahrenheit' if units.temperature == '°F' else 'celsius' }}"
+                  wind_speed_unit: "{{ {'mph': 'mph', 'm/s': 'ms', 'kn': 'kn'}.get(units.wind, 'kmh') }}"
+                  precipitation_unit: "{{ 'inch' if units.precipitation == 'in' else 'mm' }}"
+                response_variable: answer
+                continue_on_error: true
+              - variables:
+                  units:
+                    temperature: "{{ '°F' if units.temperature == '°F' else '°C' }}"
+                    wind: "{{ units.wind if units.wind in ['mph', 'm/s', 'kn'] else 'km/h' }}"
+                    precipitation: "{{ 'in' if units.precipitation == 'in' else 'mm' }}"
+                  report: >-
+                    {#- As in the integration: https://www.weather.gov/tg/wmo -#}
+                    {%- set conditions = {0: 'sunny', 1: 'sunny', 2: 'partlycloudy', 3: 'cloudy', 45: 'fog', 48: 'fog', 65: 'pouring', 67: 'pouring', 82: 'pouring',
+                      71: 'snowy', 73: 'snowy', 75: 'snowy', 77: 'snowy', 85: 'snowy', 86: 'snowy', 95: 'lightning', 96: 'lightning', 99: 'lightning'} -%}
+                    {%- set content = (answer | default({}, true)).get('content') or {} -%}
+                    {%- if content is mapping and content.hourly is defined and content.current is defined -%}
+                      {%- set hourly, rows = content.hourly, namespace(all=[]) -%}
+                      {%- for time in hourly.time if time >= content.current.time -%}
+                        {%- set at = hourly.time.index(time) -%}
+                        {%- set rows.all = rows.all + [{'time': time, 'condition': conditions.get(hourly.weather_code[at], 'rainy') if hourly.weather_code[at] is not none else none,
+                          'temperature': hourly.temperature_2m[at], 'precipitation': hourly.precipitation[at], 'gusts': hourly.wind_gusts_10m[at]}] -%}
+                      {%- endfor -%}
+                      {%- set names = [found.name, found.admin1 | default(''), found.country | default('')] | select | list -%}
+                      {{ {'where': 'in ' ~ names | unique | join(', '), 'today': content.current.time[:10] ~ 'T00:00', 'hours': rows.all,
+                          'now': {'condition': conditions.get(content.current.weather_code, 'rainy'), 'temperature': content.current.temperature_2m, 'wind': content.current.wind_speed_10m}} }}
+                    {%- else -%}
+                      {{ none }}
+                    {%- endif -%}
+      - if: "{{ problem != '' }}"
         then:
           - variables:
               result:
-                message: The weather is unknown. Open-Meteo is not set up in Home Assistant, or it does not answer.
-          - stop: Not set up
+                message: "{{ problem }}"
+          - stop: No forecast
             response_variable: result
-      - action: weather.get_forecasts
-        target:
-          entity_id: "{{ entity }}"
-        data:
-          type: hourly
-        response_variable: answer
-        continue_on_error: true
       - variables:
           result:
             message: >-
               {%- set names = {'sunny': 'clear', 'clear-night': 'clear', 'partlycloudy': 'partly cloudy', 'fog': 'fog',
                                'cloudy': 'cloudy', 'rainy': 'rain', 'pouring': 'heavy rain', 'snowy': 'snow',
                                'lightning': 'thunderstorms'} -%}
-              {%- set hours = ((answer | default({}, true)).get(entity) or {}).get('forecast') or [] -%}
-              {%- if not hours or not has_value(entity) -%}
+              {%- set degrees, speed, amount = units.temperature, units.wind, units.precipitation -%}
+              {%- if not report or not report.hours -%}
                 The weather is unknown. Open-Meteo does not answer.
               {%- else -%}
-                {%- set degrees = state_attr(entity, 'temperature_unit') -%}
-                {%- set speed = state_attr(entity, 'wind_speed_unit') -%}
-                {%- set amount = state_attr(entity, 'precipitation_unit') -%}
                 {%- set wet = 0.01 if amount == 'in' else 0.2 -%}
-                {%- set today = now().date() -%}
-                Now: {{ names.get(states(entity), states(entity)) }}, {{ state_attr(entity, 'temperature') | round(0) }} {{ degrees }}, wind {{ state_attr(entity, 'wind_speed') | round(0) }} {{ speed }}.
+                {%- set today = as_datetime(report.today).date() -%}
+                The weather {{ report.where }}. Now: {{ names.get(report.now.condition, report.now.condition) }}, {{ report.now.temperature | round(0) }} {{ degrees }}, wind {{ report.now.wind | round(0) }} {{ speed }}.
                 {%- for offset in range(7) -%}
                   {%- set date = today + timedelta(days=offset) -%}
                   {%- set day = namespace(hours=[], rain=[], kinds=[], snow=[], storm=[]) -%}
-                  {%- for h in hours -%}
+                  {%- for h in report.hours -%}
                     {#- Open-Meteo's rain and gusts are those of the hour before the time they carry. -#}
-                    {%- set began = as_local(as_datetime(h.datetime) - timedelta(hours=1)) -%}
+                    {%- set began = as_datetime(h.time) - timedelta(hours=1) -%}
                     {%- if began.date() == date -%}
                       {%- set day.hours = day.hours + [h] -%}
                       {%- if h.condition == 'snowy' -%}{%- set day.snow = day.snow + [began] -%}
@@ -67,14 +170,14 @@ script:
                     {%- set dry = day.hours | map(attribute='condition') | select('string') | reject('in', ['lightning', 'snowy', 'pouring', 'rainy']) | list -%}
                     {%- set water = day.hours | map(attribute='precipitation') | reject('none') | sum | round(1) -%}
                     {%- set temperatures = day.hours | map(attribute='temperature') | reject('none') | map('round', 0) | map('int') | list -%}
-                    {%- set gusts = day.hours | map(attribute='wind_gust_speed') | reject('none') | list -%}
+                    {%- set gusts = day.hours | map(attribute='gusts') | reject('none') | list -%}
                     {{ '\n' }}{{ 'Rest of today, ' if offset == 0 else 'Tomorrow, ' if offset == 1 else '' }}{{ date.strftime('%A %-d %B') }}:
                     {%- if dry | length * 2 >= day.hours | length %} {{ names.get(statistical_mode(dry), statistical_mode(dry)) }},{% endif -%}
                     {%- if temperatures %} {{ temperatures | min }} to {{ temperatures | max }} {{ degrees }},{% endif -%}
                     {%- if offset < 2 -%}
                       {%- for part, start, end in [('morning', 6, 12), ('afternoon', 12, 18), ('tonight' if offset == 0 else 'evening', 18, 24)] -%}
                         {%- set part_of_day = namespace(degrees=[]) -%}
-                        {%- for h in day.hours if h.temperature is not none and start <= as_local(as_datetime(h.datetime)).hour < end -%}
+                        {%- for h in day.hours if h.temperature is not none and start <= as_datetime(h.time).hour < end -%}
                           {%- set part_of_day.degrees = part_of_day.degrees + [h.temperature] -%}
                         {%- endfor -%}
                         {%- if part_of_day.degrees %} {{ part }} {{ (part_of_day.degrees | average) | round(0) | int }},{% endif -%}
@@ -109,6 +212,8 @@ script:
                     {%- if gusts %}, gusts up to {{ gusts | max | round(0) }} {{ speed }}{% endif %}.
                   {%- endif -%}
                 {%- endfor -%}
+                {#- Without this she now and then reads out the whole week. -#}
+                {{ '\n' }}Tell them only what they asked, in one or two sentences. If they named no day, that is now and today.
               {%- endif -%}
       - stop: Done
         response_variable: result

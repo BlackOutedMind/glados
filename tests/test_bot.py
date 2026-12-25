@@ -214,7 +214,7 @@ class Permissions(unittest.IsolatedAsyncioTestCase):
         s.todo_url, s.todo_token, s.todo_users = "http://todo", "x", {7}
 
         async def todo(action, arguments):
-            asked.append(action)
+            asked.append((action, arguments) if action == "get_weather" else action)
             return "Added."
 
         self.bot.todo = todo
@@ -225,9 +225,15 @@ class Permissions(unittest.IsolatedAsyncioTestCase):
                 names = [t["function"]["name"] for t in self.bot.tools_for(guild, member)]
                 self.assertEqual("add_todo" in names, has_it)
                 self.assertEqual("switch_receiver" in names, has_it)
+                self.assertEqual(names.count("get_weather"), 1)
         self.assertIn("isn't theirs", await self.run_tool(other, "x", "add_todo", item="x"))
         self.assertIn("isn't theirs", await self.run_tool(other, "x", "switch_receiver", input="TV"))
         self.assertEqual(asked, [])
+        await self.run_tool(other, "x", "get_weather", place="Lisbon", away=False)
+        await self.run_tool(other, "x", "get_weather")   # nobody else gets the weather at the owner's home
+        await self.run_tool(owner, "x", "get_weather")
+        self.assertEqual(asked, [("get_weather", {"place": "Lisbon", "away": True}), ("get_weather", {"place": "", "away": True}),
+                                 ("get_weather", {})])
         self.assertEqual(await self.run_tool(owner, "x", "add_todo", item="x"), "Added.")
 
     async def test_event(self):

@@ -60,7 +60,7 @@ TOOLS = [
 MEME_TOOL = tool("play_meme", "Play one of the server's memes when it fits the moment or they ask for it.", ["meme"],
                  meme=text("Its title or trigger from the list"))
 MINECRAFT_TOOL = tool("minecraft_status", "Ask how the Minecraft server and its reactor are doing.")
-# The owner's own todo list, and the weather and the receiver at their home, only for the people in TODO_USERS. Same names as in todo/server.py.
+# The owner's own todo list, the receiver and the weather at their home, only for the people in TODO_USERS. Same names as in todo/server.py.
 _ITEM = "A few words of the task, as they said them"
 _CATEGORY = "Leave out unless they named one, such as Home, Work, Projects or Errands"
 TODO_TOOLS = [
@@ -71,12 +71,17 @@ TODO_TOOLS = [
          ["item"], item=text(_ITEM), category=text(_CATEGORY)),
     tool("remove_todo", "Delete a task that won't be done from their list. For 'delete the dentist from my list'.",
          ["item"], item=text(_ITEM), category=text(_CATEGORY)),
-    tool("get_weather", "Read the weather at their home now and the forecast for the coming days. For 'will it rain tomorrow?' "
-         "or 'vai chover amanhã?'."),
+    tool("get_weather", "Read the weather now and the forecast for the coming days, at their home or in any city. For 'will it rain "
+         "tomorrow?' or 'como tá o tempo em Lisboa?'.",
+         place=text("Leave out for their home. Only if they named a city: its full English name, such as Lisbon")),
     tool("list_inputs", "Read which inputs the receiver at their home has and which one is on. For 'what inputs are there?'."),
     tool("switch_receiver", "Switch the input of the receiver (the AVR, the home theater) at their home. For 'switch the receiver to "
          "the PlayStation' or 'muda a entrada pra TV'.", ["input"], input=text("The input in their own words")),
 ]
+# For everyone else: any city, but not the owner's home.
+CITY_WEATHER_TOOL = tool("get_weather", "Read the weather in a city now and the forecast for the coming days. For 'what's the weather in "
+                         "London?' or 'vai chover em Lisboa?'. If they named no city, ask which.", ["place"],
+                         place=text("The city's full English name, such as Lisbon"))
 
 # What people write when they want something done, on text without accents. Only used to catch her claiming
 # an action she didn't take, so it asks for a clear request.
