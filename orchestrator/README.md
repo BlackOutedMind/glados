@@ -14,6 +14,7 @@ The one address that everything else talks to. It runs on the management server,
 Set up `node/` and `voice/` on at least one GPU machine first. Then, in this folder on the management server:
 
 ```bash
+mkdir -p data      # yourself, so that it belongs to you and not to root
 docker compose up -d --build
 curl -s http://localhost:11434/orchestrator/status
 python3 benchmark.py http://localhost:11434
@@ -29,6 +30,7 @@ python3 benchmark.py http://localhost:11434
 - **A new `LLM_MODEL`** is downloaded by each machine while the old one keeps answering.
 - **Written-out tool calls:** Gemma sometimes writes `add_todo{item: "milk"}` as text and then claims it's done. On `/api/chat` this is turned into a real tool call. If the call was already made, only the text is removed, so nothing runs twice.
 - **Memory:** a caller's `keep_alive` is ignored. `OLLAMA_KEEP_ALIVE` in `node/.env` decides how long a model stays loaded.
+- **Usual hours:** it learns when you use her and loads the shared model 10 minutes before, on the first machine of `LLM_NODES`, then keeps it loaded until the hour is over. It needs a week first. An hour is usual if you used her then on half of the last four same weekdays (at least twice) or on half of the last 14 days. It never does this while the machine is busy or has another model loaded. Only dates and hours are kept, in `data/habits.json`. `/orchestrator/status` shows them under `preload`. Delete the file to start over.
 - **Changing models** (pull, delete, create) is refused from the network. Do it on the machine: `docker compose exec ollama ollama pull <model>` in `node/`.
 
 ## Settings
@@ -43,8 +45,13 @@ In `.env` beside `compose.yaml`:
 | `LLM_MODEL` | `gemma4:e4b-it-qat` | The shared model |
 | `EXACT_MODELS` | `k2-horizon:7b` | Other models that may be asked for by name |
 | `LLM_NUM_CTX` | `8192` | Context size for everyone. Set the same in `node/.env` |
+| `PRELOAD` | `1` | `0` stops it from learning your hours and loading her early |
+| `PRELOAD_MINUTES` | `10` | How long before a usual hour |
+| `PRELOAD_IGNORE` | `qwen3.5:9b` | Model names that programs ask for, which don't count as you using her |
+| `ORCHESTRATOR_DATA` | `./data` | Folder for the usual hours |
+| `ORCHESTRATOR_UID`, `ORCHESTRATOR_GID` | `1000` | Owner of that folder |
 | `STYLE_DIR` | `./style` | Folder with `glados_lines.txt` |
-| `TZ` | `UTC` | Time zone she tells the time in |
+| `TZ` | `UTC` | Time zone for the time she tells and the usual hours, such as `America/New_York` |
 
 ## Teach her how she talks
 

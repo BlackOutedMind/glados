@@ -7,6 +7,7 @@ services:
       dockerfile: orchestrator/Dockerfile
     image: glados-orchestrator
     restart: unless-stopped
+    user: "${ORCHESTRATOR_UID:-1000}:${ORCHESTRATOR_GID:-1000}"   # the owner of the data folder
     ports:
       - "11434:11434"   # Ollama and OpenAI APIs, speech, web page
       - "8765:8765"     # the same
@@ -23,5 +24,9 @@ services:
       LLM_NUM_CTX: ${LLM_NUM_CTX:-8192}
       STYLE_FILE: /style/glados_lines.txt     # optional, made by learn.py
       TZ: ${TZ:-UTC}
+      PRELOAD: ${PRELOAD:-1}                  # 0: don't learn her usual hours or load her early
+      PRELOAD_MINUTES: ${PRELOAD_MINUTES:-10}
+      PRELOAD_IGNORE: ${PRELOAD_IGNORE:-qwen3.5:9b}   # models that only programs ask for, here the Minecraft service
     volumes:
       - ${STYLE_DIR:-./style}:/style:ro
+      - ${ORCHESTRATOR_DATA:-./data}:/data      # her usual hours

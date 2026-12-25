@@ -3,6 +3,7 @@
 Needs orchestrator/requirements.txt installed and is skipped without it.
 """
 
+import datetime
 import importlib.util
 import io
 import json
@@ -33,6 +34,7 @@ sys.path.insert(0, str(ROOT / "orchestrator"))
 import persona  # noqa: E402
 import speech  # noqa: E402
 import toolcalls  # noqa: E402
+from habits import Habits  # noqa: E402
 
 
 def load(name, path):
@@ -165,6 +167,7 @@ class Speech(unittest.IsolatedAsyncioTestCase):
 class FakeOllama:
     def __init__(self, models):
         self.models, self.requests, self.loaded = list(models), [], []
+        self.keep_alive, self.expires = None, "2020-01-01T00:00:00.123456789Z"
 
     async def start(self, case):
         app = web.Application()
@@ -173,7 +176,7 @@ class FakeOllama:
             return web.json_response({"models": [{"name": m} for m in self.models]})
 
         async def ps(_):
-            return web.json_response({"models": [{"name": m} for m in self.loaded]})
+            return web.json_response({"models": [{"name": m, "expires_at": self.expires} for m in self.loaded]})
 
         async def pull(request):
             self.models.append((await request.json())["model"])
@@ -183,7 +186,8 @@ class FakeOllama:
             body = await request.json()
             if body.get("keep_alive") == 0:
                 self.loaded.remove(body["model"])
-            elif body["model"] not in self.loaded:
+            self.keep_alive = body.get("keep_alive")
+            if self.keep_alive != 0 and body["model"] not in self.loaded:
                 self.loaded.append(body["model"])
             return web.json_response({"done": True})
 
@@ -219,7 +223,8 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.node_client.close)
         self.o = orchestrator.Orchestrator({
             "NODES": "dead=127.0.0.2,tesla=127.0.0.1", "VOICE_NODES": "tesla", "NODE_HTTP_PORT": str(server.port),
-            "NODE_TTS_PORT": "1", "NODE_STT_PORT": "1", "PERSONA_DIR": str(ROOT / "persona"), "POLL_SECONDS": "0.05"})
+            "NODE_TTS_PORT": "1", "NODE_STT_PORT": "1", "PERSONA_DIR": str(ROOT / "persona"), "POLL_SECONDS": "0.05",
+            "HABITS_FILE": str(Path(self.folder.name) / "habits.json")})
         app_server = TestServer(orchestrator.make_app(self.o))
         self.client = TestClient(app_server)
         await self.client.start_server()
@@ -282,6 +287,65 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         await self.until(lambda: self.o.nodes["tesla"].status["model"] == "new:1b")
         await self.client.post("/api/chat", json={"model": "glados", "messages": [{"role": "user", "content": "Hi"}]})
         self.assertEqual(self.ollama.requests[-1]["model"], "new:1b")
+
+
+    async def test_loads_early_only_when_nobody_is_disturbed(self):
+        model, now = "gemma4:e4b-it-qat", datetime.datetime(2026, 12, 25, 20, 55)
+        await self.until(lambda: self.ollama.loaded == [model] and not self.o.nodes["tesla"].status["switching_to"])
+        self.o.llm_order = ["tesla"]
+        self.o.habits.due = lambda _: False
+        self.assertFalse(await self.o.preload_now(now))
+        self.o.habits.due = lambda _: True
+        self.assertTrue(await self.o.preload_now(now))               # about to be unloaded: kept
+        self.assertEqual(self.ollama.keep_alive, "900s")
+        self.ollama.expires = "2318-01-01T00:00:00.123456789-05:00"
+        self.assertFalse(await self.o.preload_now(now))              # stays anyway
+        self.ollama.loaded = ["k2-horizon:7b"]
+        self.assertFalse(await self.o.preload_now(now))              # someone is coding
+        self.ollama.loaded = []
+        self.o.preload = False
+        self.assertFalse(await self.o.preload_now(now))
+        self.o.preload = True
+        self.assertTrue(await self.o.preload_now(now))
+        self.assertEqual(self.ollama.loaded, [model])
+        self.busy_file.write_text("gaming")
+        await self.until(lambda: not self.o.nodes["tesla"].free)
+        self.assertFalse(await self.o.preload_now(now))
+
+    async def test_which_requests_count_as_use(self):
+        hello = [{"role": "user", "content": "Hi"}]
+        for model, messages in (("qwen3.5:9b", hello), ("k2-horizon:7b", hello), ("glados", [])):
+            await self.client.post("/api/chat", json={"model": model, "messages": messages})
+            self.assertEqual(self.o.habits.days, {})
+        await self.client.post("/api/chat", json={"model": "glados", "messages": hello})
+        self.assertEqual(len(self.o.habits.days), 1)
+        status = await (await self.client.get("/orchestrator/status")).json()
+        self.assertEqual((status["preload"]["on"], len(status["preload"]["usual_hours"])), (True, 7))
+
+
+class UsualHours(unittest.TestCase):
+    def test_learns(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "habits.json"
+            habits, start = Habits(path), datetime.datetime(2026, 11, 2, 20, 30)   # a Monday
+            self.assertFalse(habits.due(start))
+            for n in range(21):
+                day = start + datetime.timedelta(days=n)
+                self.assertEqual(habits.usual(day.date(), 20), n >= 7, n)          # every evening
+                habits.record(day)
+                if day.weekday() == 5:
+                    habits.record(day.replace(hour=9))                             # Saturday mornings
+            habits = Habits(path)
+            saturday, sunday = datetime.datetime(2026, 11, 28), datetime.datetime(2026, 11, 29)
+            for time, due in {(saturday, 9, 0): True, (saturday, 8, 50): True, (saturday, 8, 49): False, (saturday, 10, 0): False,
+                              (sunday, 9, 0): False, (sunday, 19, 55): True}.items():
+                self.assertEqual(habits.due(time[0].replace(hour=time[1], minute=time[2])), due, time)
+            self.assertEqual(habits.summary(saturday)["usual_hours"]["Saturday"], ["09:00", "20:00"])
+            self.assertFalse(habits.usual(datetime.date(2027, 1, 20), 20))         # not used for weeks
+            habits.record(datetime.datetime(2027, 1, 20, 8))
+            self.assertEqual(list(habits.days), ["2027-01-20"])
+            path.write_text("{broken")
+            self.assertIsNone(Habits(path).since)
 
 
 class WrittenCalls(unittest.IsolatedAsyncioTestCase):
@@ -364,6 +428,18 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
             pieces = await self.stream(text, offer, call)
             self.assertEqual("".join(p["message"]["content"] for p in pieces), "")
             self.assertEqual(sum(len(p["message"].get("tool_calls", [])) for p in pieces), 1)
+
+    async def test_arguments_get_the_shape_the_tool_wants(self):
+        offer = toolcalls.Offer({"tools": [{"function": {"name": "off", "parameters": {"properties": {
+            "name": {"type": "string"}, "domain": {"type": "array", "items": {"type": "string"}}}}}}]})
+        right = {"name": "all", "domain": ["light"], "other": 1}
+        for sent in (right, {"name": ["all"], "domain": "light", "other": 1}):
+            whole = toolcalls.fix_whole({"message": toolcalls.as_message([("off", sent)])}, offer)
+            self.assertEqual(whole["message"]["tool_calls"][0]["function"]["arguments"], right)
+            for text in ("", "Fine, then. "):
+                pieces = await self.stream(text, offer, ("off", sent))
+                call = next(p for p in pieces if p["message"].get("tool_calls"))
+                self.assertEqual(call["message"]["tool_calls"][0]["function"]["arguments"], right)
 
     async def test_ordinary_text_is_not_held_back(self):
         for text in ("Oh. It's you.", "Adding it", "`code` first"):

@@ -114,6 +114,8 @@ class Offer:
                  if isinstance(t, dict) and isinstance(t.get("function"), dict) and t["function"].get("name")]
         self.names = [t["name"] for t in tools]
         self.plain = {t["name"] for t in tools if not (t.get("parameters") or {}).get("properties")}   # take no arguments
+        self.types = {t["name"]: {k: v.get("type") for k, v in ((t.get("parameters") or {}).get("properties") or {}).items()
+                                  if isinstance(v, dict)} for t in tools}
         self.made = []
         for message in body.get("messages") or []:
             if message.get("role") == "user":
@@ -126,6 +128,7 @@ class Offer:
     def settle(self, content):
         """(calls to make, text to show) for a whole answer without real calls."""
         calls, rest = _read(content, self.names)
+        calls = [(name, self._fit(name, arguments)) for name, arguments in calls]
         if calls:
             new = [c for c in calls if c not in self.made and (c[1] or c[0] not in self.made_names)]
             return (new, "") if new else ([], rest)
@@ -136,6 +139,30 @@ class Offer:
             return [], rest
         # Without arguments there's no telling what she meant, unless the tool takes none.
         return ([(name, {})], "") if name in self.plain else ([], NOT_DONE)
+
+    def _fit(self, name, arguments):
+        """She sometimes sends ["Kitchen light"] where a text is wanted, or a text where a list is. Callers refuse both."""
+        if not isinstance(arguments, dict):
+            return arguments
+        fitted = dict(arguments)
+        for key, value in arguments.items():
+            wanted = self.types.get(name, {}).get(key)
+            if wanted == "string" and isinstance(value, list) and len(value) == 1 and isinstance(value[0], str):
+                fitted[key] = value[0]
+            elif wanted == "array" and isinstance(value, str) and value:
+                fitted[key] = [value]
+        return fitted
+
+    def repair(self, answer):
+        """The answer with the arguments of its real calls in the shape the tools ask for."""
+        message = answer.get("message") or {}
+        if not message.get("tool_calls"):
+            return answer
+        calls = []
+        for call in message["tool_calls"]:
+            function = call.get("function") or {}
+            calls.append({**call, "function": {**function, "arguments": self._fit(function.get("name"), function.get("arguments"))}})
+        return {**answer, "message": {**message, "tool_calls": calls}}
 
     def begins_with_call(self, content):
         return bool(parse(content, self.names) or _bare(content, self.names)[0])
@@ -160,6 +187,7 @@ def as_message(calls, text=""):
 
 def fix_whole(answer, offer):
     """The same for an answer that came in one piece."""
+    answer = offer.repair(answer)
     message = answer.get("message") or {}
     content = message.get("content") or ""
     if message.get("tool_calls"):   # a written copy beside the real call
@@ -179,9 +207,12 @@ async def fix_stream(lines, offer):
         if not line.strip():
             continue
         if not deciding:
-            yield line
+            yield _line(offer.repair(json.loads(line))) if b'"tool_calls"' in line else line
             continue
         piece = json.loads(line)
+        if b'"tool_calls"' in line:
+            piece = offer.repair(piece)
+            line = _line(piece)
         message = piece.get("message") or {}
         text += message.get("content") or ""
         if message.get("tool_calls"):

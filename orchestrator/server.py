@@ -8,6 +8,7 @@ speech-to-text). Settings are environment variables, see README.md.
 """
 
 import asyncio
+import datetime
 import json
 import logging
 import os
@@ -21,6 +22,7 @@ from wyoming.server import AsyncServer
 
 import speech
 import toolcalls
+from habits import Habits
 from persona import NAMES, Persona
 
 log = logging.getLogger("glados-orchestrator")
@@ -30,6 +32,7 @@ CHAT_PATHS = {"/api/chat", "/api/generate", "/v1/chat/completions"}
 MANAGEMENT = ("/api/pull", "/api/push", "/api/create", "/api/copy", "/api/delete", "/api/blobs", "/node/")
 HOP_HEADERS = {"host", "connection", "keep-alive", "transfer-encoding", "upgrade", "content-length", "content-encoding",
                "accept-encoding", "te", "trailer", "proxy-authorization", "proxy-authenticate"}
+KEEP_LOADED = datetime.timedelta(minutes=15)   # renewed for as long as a usual hour lasts
 WEB = Path(__file__).with_name("web")
 
 
@@ -70,6 +73,9 @@ class Orchestrator:
         self.stt_port = int(get("NODE_STT_PORT", "10301"))
         self.persona = Persona(get("PERSONA_DIR", "/app/persona"), get("STYLE_FILE", None),
                                int(get("STYLE_MAX_LINES", "40")))
+        self.preload = get("PRELOAD", "1") == "1"
+        self.not_a_person = set(names(get("PRELOAD_IGNORE", "qwen3.5:9b")))
+        self.habits = Habits(get("HABITS_FILE", "/data/habits.json"), int(get("PRELOAD_MINUTES", "10")))
         self.http = None
 
     # What is free
@@ -111,6 +117,43 @@ class Orchestrator:
                     log.error("Polling failed: %r", e)
             await asyncio.sleep(self.poll_seconds)
 
+    # Loading her before the hours she is usually needed
+
+    async def preload_now(self, now):
+        """Load the shared model if it's time, or keep it loaded. Returns whether it did anything.
+
+        Only on the first chat machine: the other one keeps its GPU for the voice.
+        """
+        node = self.nodes[self.llm_order[0]]
+        model = node.status.get("model")
+        if not self.preload or not self.habits.due(now) or not node.free or node.status.get("switching_to") or node.status.get("inflight"):
+            return False
+        url, limit = f"http://{node.host}:{self.http_port}", aiohttp.ClientTimeout(total=600)
+        async with self.http.get(url + "/api/ps", timeout=limit) as r:
+            r.raise_for_status()
+            loaded = {m["name"]: m.get("expires_at") for m in (await r.json(content_type=None)).get("models") or []}
+        if loaded.keys() - {model}:
+            return False   # someone is using another model
+        if model in loaded:
+            left = datetime.datetime.fromisoformat(loaded[model]) - datetime.datetime.now(datetime.timezone.utc)
+            if left > KEEP_LOADED / 2:
+                return False
+        body = {"model": model, "options": {"num_ctx": self.num_ctx}, "stream": False,
+                "keep_alive": f"{int(KEEP_LOADED.total_seconds())}s"}
+        async with self.http.post(url + "/api/generate", json=body, timeout=limit) as r:
+            r.raise_for_status()
+        if model not in loaded:
+            log.info("%s: loaded %s, she is usually needed about now", node.name, model)
+        return True
+
+    async def watch_habits(self):
+        while True:
+            await asyncio.sleep(60)
+            try:
+                await self.preload_now(datetime.datetime.now())
+            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, KeyError, TypeError) as e:
+                log.warning("Could not load her early: %s", e or type(e).__name__)
+
     def llm_nodes(self, exact_model=None):
         """Every LLM node, best first: free, then busy or loading, then silent ones."""
         def rank(node):
@@ -133,6 +176,7 @@ class Orchestrator:
             "order": [n.name for n in order],
             "llm_pool": self.llm_order,
             "llm_model": self.model,
+            "preload": {"on": self.preload, **self.habits.summary(datetime.datetime.now())},
             "voice": bool(voice),
             "voice_to": voice[0] if voice else None,
             "voice_pool": self.voice_order,
@@ -180,6 +224,9 @@ class Orchestrator:
                     body = self.persona.apply(path, body, voice_on=bool(self.tts_addresses()))
             elif asked in self.exact or request.headers.get("X-AI-Exact-Model") == "1" or "embed" in path:
                 exact = asked
+            if self.preload and not exact and path in CHAT_PATHS and asked not in self.not_a_person \
+                    and (body.get("messages") or body.get("prompt")):
+                self.habits.record(datetime.datetime.now())
 
         headers = {k: v for k, v in request.headers.items() if k.lower() not in HOP_HEADERS}
         offer = toolcalls.Offer(body) if body and path == "/api/chat" and body.get("tools") else None
@@ -300,10 +347,11 @@ async def lifetime(app):
     o = app[ORCHESTRATOR]
     timeout = aiohttp.ClientTimeout(total=None, sock_connect=2)
     async with aiohttp.ClientSession(timeout=timeout, headers={"Accept-Encoding": "identity"}) as o.http:
-        watch = asyncio.create_task(o.watch())
+        tasks = [asyncio.create_task(o.watch()), asyncio.create_task(o.watch_habits())]
         yield
-        watch.cancel()
-        await asyncio.gather(watch, return_exceptions=True)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 def make_app(orchestrator, own_port=11434):
