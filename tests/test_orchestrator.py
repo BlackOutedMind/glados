@@ -236,11 +236,12 @@ class Chat(unittest.IsolatedAsyncioTestCase):
 
     async def test_her_personality_is_added_for_glados_only(self):
         hello = [{"role": "system", "content": "Lights: kitchen."}, {"role": "user", "content": "Hi"}]
-        r = await self.client.post("/api/chat", json={"model": "glados", "messages": hello, "options": {"num_ctx": 99}})
+        r = await self.client.post("/api/chat", json={"model": "glados", "messages": hello, "options": {"num_ctx": 99}, "keep_alive": -1})
         self.assertEqual((r.status, r.headers["X-AI-Node"]), (200, "tesla"))
         sent = self.ollama.requests[-1]
         self.assertEqual(sent["model"], "gemma4:e4b-it-qat")
         self.assertEqual(sent["options"]["num_ctx"], 8192)
+        self.assertNotIn("keep_alive", sent)
         self.assertIs(sent["think"], False)
         self.assertEqual([m["role"] for m in sent["messages"]], ["system", "user"])
         self.assertTrue(sent["messages"][0]["content"].startswith("You are GLaDOS"))
@@ -295,13 +296,22 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
         "Oh. It's you.": [], "list_todos is a tool.": [], "add_todo{item": [], '{"name": "other"}': [], "": [],
     }
 
-    async def stream(self, text):
+    def offer(self, names, made=(), plain=()):
+        return toolcalls.Offer({
+            "tools": [{"function": {"name": n, "parameters": {"properties": {} if n in plain else {"x": {}}}}} for n in names],
+            "messages": [{"role": "assistant", "tool_calls": [{"function": {"name": "before", "arguments": {}}}]}, {"role": "user"},
+                         {"role": "assistant", "tool_calls": [{"function": {"name": n, "arguments": a}} for n, a in made]},
+                         {"role": "tool"}]})
+
+    async def stream(self, text, offer=None, call=None):
         async def lines():
             for i in range(0, len(text), 3):
                 yield json.dumps({"message": {"role": "assistant", "content": text[i:i + 3]}, "done": False}).encode() + b"\n"
+            if call:
+                yield json.dumps({"message": toolcalls.as_message([call]), "done": False}).encode() + b"\n"
             yield json.dumps({"message": {"role": "assistant", "content": ""}, "done": True, "eval_count": 5}).encode() + b"\n"
 
-        return [json.loads(line) async for line in toolcalls.fix_stream(lines(), self.NAMES)]
+        return [json.loads(line) async for line in toolcalls.fix_stream(lines(), offer or self.offer(self.NAMES))]
 
     async def test_whole_and_streamed(self):
         for text, calls in self.CALLS.items():
@@ -318,6 +328,42 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(toolcalls.parse("stop()", names), [("script__stop", {})])
         self.assertEqual(toolcalls.parse("intent__turn_on{name: Lamp}", names), [("intent__turn_on", {"name": "Lamp"})])
         self.assertEqual(toolcalls.parse("same()", names), [])
+
+    async def test_bare_names_and_repeats(self):
+        off, stop, add = "intent__HassTurnOff", "script__stop_music", "add_todo"
+        lamp, milk = (off, {"name": "Lamp"}), (add, {"item": "milk"})
+        for text, made, calls, shown in [
+            (f"{off}. The lights are off.", [lamp], [], "The lights are off."),     # made already
+            (f"**{off}**\nThe lights are off.", [lamp], [], "The lights are off."),
+            ("HassTurnOff The lights are off.", [lamp], [], "The lights are off."),
+            (f"{off}{{name: Lamp}} It's \"off\".", [lamp], [], "It's \"off\"."),
+            (f"{off}() Off.", [lamp], [], "Off."),
+            (off, [lamp], [], ""),
+            (f"{off}{{name: Desk}} Off.", [lamp], [("intent__HassTurnOff", {"name": "Desk"})], ""),   # another one
+            ('add_todo{item: milk}\nadd_todo{item: eggs}', [milk], [(add, {"item": "eggs"})], ""),
+            (f"{off}. The lights are off.", [], [], toolcalls.NOT_DONE),            # never made
+            (f"{stop}. Silence.", [lamp], [(stop, {})], ""),                        # takes no arguments
+            ("before. Then what?", [], [], "before. Then what?"),
+            (f"{off} is a tool.", [lamp], [], f"{off} is a tool."),
+        ]:
+            with self.subTest(text, made=made):
+                offer = self.offer([off, stop, add], made, plain=[stop])
+                whole = toolcalls.fix_whole({"message": {"content": text}, "done": True}, offer)["message"]
+                pieces = await self.stream(text, offer)
+                self.assertTrue(pieces[-1]["done"])
+                for message in (whole, {"content": "".join(p["message"]["content"] for p in pieces),
+                                        "tool_calls": [c for p in pieces for c in p["message"].get("tool_calls", [])]}):
+                    self.assertEqual(message["content"], shown)
+                    self.assertEqual([(c["function"]["name"], c["function"]["arguments"]) for c in message.get("tool_calls") or []], calls)
+
+    async def test_written_copy_beside_the_real_call(self):
+        for text in ("intent__HassTurnOff. Off.", "intent__HassTurnOff{name: Lamp}"):
+            offer, call = self.offer(["intent__HassTurnOff"]), ("intent__HassTurnOff", {"name": "Lamp"})
+            whole = toolcalls.fix_whole({"message": toolcalls.as_message([call], text)}, offer)["message"]
+            self.assertEqual((whole["content"], len(whole["tool_calls"])), ("", 1))
+            pieces = await self.stream(text, offer, call)
+            self.assertEqual("".join(p["message"]["content"] for p in pieces), "")
+            self.assertEqual(sum(len(p["message"].get("tool_calls", [])) for p in pieces), 1)
 
     async def test_ordinary_text_is_not_held_back(self):
         for text in ("Oh. It's you.", "Adding it", "`code` first"):

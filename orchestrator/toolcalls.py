@@ -3,15 +3,18 @@
 Small models sometimes answer add_todo{item: "milk"} in words instead of making
 the call, often followed by a claim that it's done. The caller would show that and
 do nothing. Every caller's chat passes through here, so this turns such text into
-a real call and drops the claim. For Ollama's /api/chat only.
+a real call and drops the claim. When the call was already made, only the written
+copy is removed, so nothing runs twice. For Ollama's /api/chat only.
 """
 
 import json
 import re
 
 STRING = re.compile(r'<\|"\|>(.*?)<\|"\|>|"((?:[^"\\]|\\.)*)"|\'((?:[^\'\\]|\\.)*)\'', re.DOTALL)
-WRAPPING = re.compile(r"^(?:[\s`]|<\|?tool_(?:code|call)\|?>|tool_code\b|json\b|call:|print\()*")
+WRAPPING = re.compile(r"^(?:[\s`*]|<\|?tool_(?:code|call)\|?>|tool_code\b|json\b|call:|print\()*")
 LONGEST_WRAPPING = 40
+AFTER_CALL = re.compile(r"^(?:[\s`;,.:)*]|</?\|?tool_(?:code|call)\|?>)+")
+NOT_DONE = "I named a tool and did not use it, so nothing has changed. Ask me again."
 
 
 def _hide_strings(text):
@@ -51,16 +54,24 @@ def _pattern(known):
 
 def parse(content, names):
     """[(name, arguments)] for the calls the text begins with."""
+    return _read(content, names)[0]
+
+
+def _read(content, names):
+    """The calls the text begins with, and the text after them."""
     known = _known(names)
     start = WRAPPING.match(content).end()
     if content[start:start + 1] == "{":
         try:
-            found, _ = json.JSONDecoder().raw_decode(content, start)
+            found, end = json.JSONDecoder().raw_decode(content, start)
         except ValueError:
-            return []
+            return [], content
         arguments = found.get("arguments", found.get("parameters")) or {}
-        return [(known[found["name"]], arguments)] if found.get("name") in known and isinstance(arguments, dict) else []
+        if found.get("name") not in known or not isinstance(arguments, dict):
+            return [], content
+        return [(known[found["name"]], arguments)], AFTER_CALL.sub("", content[end:])
     text, strings = _hide_strings(content[start:])
+    quoted = [m[0] for m in STRING.finditer(content[start:])]
     calls, call = [], re.compile(rf"[\s`,;]*({_pattern(known)})\s*([({{])")
     while match := call.match(text):
         depth, end = 0, match.end() - 1
@@ -78,7 +89,56 @@ def parse(content, names):
             break
         calls.append((known[match[1]], arguments))
         text = text[end + 1:]
-    return calls
+    if not calls:
+        return [], content
+    return calls, AFTER_CALL.sub("", re.sub(r"\0(\d+)\0", lambda m: quoted[int(m[1])], text))
+
+
+def _bare(content, names):
+    """(name, the text after it) if the text begins with only a tool's name, as in 'intent__HassTurnOff. It's off.'"""
+    # Names that are also plain words, like "stop", don't count.
+    known = {k: v for k, v in _known(names).items() if re.search(r"_|[a-z][A-Z]", k)}
+    if not known:
+        return None, content
+    match = re.match(rf"({_pattern(known)})[`*]*(?:\s*[.:;,!\n]|\s+(?=[A-Z])|\s*$)", content[WRAPPING.match(content).end():])
+    if not match:
+        return None, content
+    return known[match[1]], AFTER_CALL.sub("", content[WRAPPING.match(content).end() + match.end():])
+
+
+class Offer:
+    """What a request offers and what was already called since the person last spoke."""
+
+    def __init__(self, body):
+        tools = [t["function"] for t in body.get("tools") or []
+                 if isinstance(t, dict) and isinstance(t.get("function"), dict) and t["function"].get("name")]
+        self.names = [t["name"] for t in tools]
+        self.plain = {t["name"] for t in tools if not (t.get("parameters") or {}).get("properties")}   # take no arguments
+        self.made = []
+        for message in body.get("messages") or []:
+            if message.get("role") == "user":
+                self.made = []
+            for call in message.get("tool_calls") or []:
+                function = call.get("function") or {}
+                self.made.append((function.get("name"), function.get("arguments") or {}))
+        self.made_names = {name for name, _ in self.made}
+
+    def settle(self, content):
+        """(calls to make, text to show) for a whole answer without real calls."""
+        calls, rest = _read(content, self.names)
+        if calls:
+            new = [c for c in calls if c not in self.made and (c[1] or c[0] not in self.made_names)]
+            return (new, "") if new else ([], rest)
+        name, rest = _bare(content, self.names)
+        if not name:
+            return [], content
+        if name in self.made_names:
+            return [], rest
+        # Without arguments there's no telling what she meant, unless the tool takes none.
+        return ([(name, {})], "") if name in self.plain else ([], NOT_DONE)
+
+    def begins_with_call(self, content):
+        return bool(parse(content, self.names) or _bare(content, self.names)[0])
 
 
 def undecided(content, names):
@@ -86,30 +146,33 @@ def undecided(content, names):
     known, rest = _known(names), content[WRAPPING.match(content).end():]
     if not rest:
         return len(content) < LONGEST_WRAPPING
-    if rest[0] == "{" or re.match(rf"(?:{_pattern(known)})\s*(?:$|[({{])", rest):
+    if rest[0] == "{" or re.match(rf"(?:{_pattern(known)})[`*]*\s*(?:$|[({{])", rest) or _bare(content, names)[0]:
         return True
     return len(rest) < LONGEST_WRAPPING and any(o.startswith(rest) for o in [*known, "<tool_code>", "<|tool_call>", "tool_code", "call:"])
 
 
-def as_message(calls):
-    return {"role": "assistant", "content": "",
-            "tool_calls": [{"function": {"index": i, "name": n, "arguments": a}} for i, (n, a) in enumerate(calls)]}
+def as_message(calls, text=""):
+    message = {"role": "assistant", "content": text}
+    if calls:
+        message["tool_calls"] = [{"function": {"index": i, "name": n, "arguments": a}} for i, (n, a) in enumerate(calls)]
+    return message
 
 
-def tool_names(body):
-    """The tools a request offers."""
-    return [t["function"]["name"] for t in body.get("tools") or []
-            if isinstance(t, dict) and isinstance(t.get("function"), dict) and t["function"].get("name")]
-
-
-def fix_whole(answer, names):
+def fix_whole(answer, offer):
     """The same for an answer that came in one piece."""
     message = answer.get("message") or {}
-    calls = [] if message.get("tool_calls") else parse(message.get("content") or "", names)
-    return {**answer, "message": as_message(calls)} if calls else answer
+    content = message.get("content") or ""
+    if message.get("tool_calls"):   # a written copy beside the real call
+        return {**answer, "message": {**message, "content": ""}} if offer.begins_with_call(content) else answer
+    calls, text = offer.settle(content)
+    return {**answer, "message": {**message, **as_message(calls, text)}} if calls or text != content else answer
 
 
-async def fix_stream(lines, names):
+def _line(piece, **message):
+    return json.dumps({**piece, "message": {**(piece.get("message") or {}), **message}}).encode() + b"\n"
+
+
+async def fix_stream(lines, offer):
     """Pass an answer on piece by piece, holding back only what may be a written call."""
     held, text, deciding = [], "", True
     async for line in lines:
@@ -121,17 +184,22 @@ async def fix_stream(lines, names):
         piece = json.loads(line)
         message = piece.get("message") or {}
         text += message.get("content") or ""
-        held.append(line)
-        if message.get("tool_calls") or piece.get("error"):
+        if message.get("tool_calls"):
+            deciding = False
+            if offer.begins_with_call(text):   # a written copy before the real call
+                held, line = [_line(json.loads(h), content="") for h in held], _line(piece, content="")
+        elif piece.get("error"):
             deciding = False
         elif piece.get("done"):
-            calls = parse(text, names)
-            if calls:
-                yield json.dumps({**piece, "message": as_message(calls), "done": False}).encode() + b"\n"
-                held = [json.dumps({**piece, "message": {"role": "assistant", "content": ""}}).encode() + b"\n"]
             deciding = False
-        elif text and not undecided(text, names):
+            calls, shown = offer.settle(text)
+            if calls or shown != text:
+                held = [_line(json.loads(h), content="") for h in held]
+                held.append(_line({**piece, "message": {}, "done": False}, **as_message(calls, shown)))
+                line = _line(piece, content="")
+        elif text and not undecided(text, offer.names):
             deciding = False
+        held.append(line)
         if not deciding:
             for line in held:
                 yield line

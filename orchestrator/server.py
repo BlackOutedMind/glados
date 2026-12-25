@@ -155,6 +155,8 @@ class Orchestrator:
     def request_for(self, node, path, body, exact):
         """The caller's request with the model and context size this node should use."""
         body = dict(body)
+        # Home Assistant asks to keep the model loaded for good. Each node decides that itself.
+        body.pop("keep_alive", None)
         if not exact:
             body["model"] = node.status.get("model") or self.model
         if path.startswith("/api/") and path in CHAT_PATHS:
@@ -180,7 +182,7 @@ class Orchestrator:
                 exact = asked
 
         headers = {k: v for k, v in request.headers.items() if k.lower() not in HOP_HEADERS}
-        tools = toolcalls.tool_names(body) if body and path == "/api/chat" else []
+        offer = toolcalls.Offer(body) if body and path == "/api/chat" and body.get("tools") else None
         problems = []
         for node in self.llm_nodes(exact):
             data = self.request_for(node, path, body, exact) if body else raw
@@ -192,15 +194,15 @@ class Orchestrator:
                         continue
                     kept = {k: v for k, v in upstream.headers.items() if k.lower() not in HOP_HEADERS}
                     kept["X-AI-Node"] = node.name
-                    if tools and upstream.status == 200 and body.get("stream") is False:
+                    if offer and upstream.status == 200 and body.get("stream") is False:
                         kept.pop("Content-Type", None)
-                        answer = toolcalls.fix_whole(await upstream.json(content_type=None), tools)
+                        answer = toolcalls.fix_whole(await upstream.json(content_type=None), offer)
                         return web.json_response(answer, headers=kept)
                     response = web.StreamResponse(status=upstream.status, headers=kept)
                     await response.prepare(request)
                     chunks = upstream.content.iter_any()
-                    if tools and upstream.status == 200:
-                        chunks = toolcalls.fix_stream(upstream.content, tools)
+                    if offer and upstream.status == 200:
+                        chunks = toolcalls.fix_stream(upstream.content, offer)
                     try:
                         async for chunk in chunks:
                             await response.write(chunk)
