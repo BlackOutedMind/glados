@@ -41,6 +41,8 @@ class FakeHome:
         if path == "/api/config/config_entries/flow/f1":
             self.data["todo." + body["todo_list_name"].lower()] = (body["todo_list_name"], [])
             return {"type": "create_entry"}
+        if path == "/api/services/script/glados_weather?return_response":
+            return {"changed_states": [], "service_response": {"message": "Now: clear, 21 °C."}}
         action = path.rpartition("/")[2]
         if action == "get_items?return_response":
             return {"service_response": {e: {"items": [dict(i) for i in self.data[e][1]]} for e in body["entity_id"]}}
@@ -142,6 +144,13 @@ class Http(Base):
         self.assertEqual((status, body["result"]), (200, 'Added "Laundry" under Home.'))
         self.assertEqual(self.call("/list_todos", b"{}")[1]["result"], "Home: Laundry")
         self.assertIn("Nothing on the list", self.call("/remove_todo", b'{"item": "x"}')[1]["result"])
+
+    def test_weather(self):
+        self.assertEqual(self.call("/get_weather", b"{}"), (200, {"result": "Now: clear, 21 °C."}))
+        self.fake.down = True
+        status, body = self.call("/get_weather", b"{}")
+        self.assertEqual(status, 500)
+        self.assertIn("weather is unknown", body["error"])
 
     def test_home_assistant_is_off(self):
         self.fake.down = True

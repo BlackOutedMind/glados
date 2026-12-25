@@ -45,6 +45,7 @@ This doesn't change the file, so keep it as a backup. Finished tasks aren't copi
 
 ## Good to know
 
+- The service also has `get_weather`, which reads the forecast from the script under Weather in `homeassistant/README.md`. Without that script she says the weather is unknown.
 - If Home Assistant or this service is off, she says that the list can't be reached.
 - Every to-do list in Home Assistant is a category here, a shopping list too.
 - Only Open WebUI admins can use the lists until you give others access to the "GLaDOS todo list" connection in the admin settings.

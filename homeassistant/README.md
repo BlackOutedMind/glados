@@ -1,6 +1,6 @@
 # Home Assistant
 
-Makes her the voice assistant, and lets her play music. Tested with Home Assistant 2026.12.2. There is no "Hey GLaDOS" wake word yet.
+Makes her the voice assistant, and gives her the to-do lists, music and the weather forecast. Tested with Home Assistant 2026.12.2. There is no "Hey GLaDOS" wake word yet.
 
 ## Voice and chat
 
@@ -26,6 +26,19 @@ The lists are Home Assistant's own, one per category. Chat and Discord use the s
 5. Under Settings > Voice assistants > Expose, expose the scripts **Add a task**, **Read the tasks**, **Finish a task** and **Delete a task**, and **stop exposing the to-do lists themselves**. With the lists exposed, she also gets Home Assistant's own to-do tools. In a test those left finished tasks open while she claimed they were done.
 
 `prompt.md` tells her how to use the scripts. Leave its four to-do lines out if you don't set this up.
+
+## Weather
+
+The forecast comes from [Open-Meteo](https://open-meteo.com), which needs no account. Home Assistant asks it for the weather at your Home zone every 30 minutes.
+
+1. Under Settings > Devices & services, add **Open-Meteo** and pick the zone **Home**.
+2. Copy `packages/glados_weather.yaml` to the `packages` folder (steps 1 and 2 under Music).
+3. Check the configuration, and restart Home Assistant.
+4. Under Settings > Voice assistants > Expose, expose the script **Weather forecast**.
+
+Home Assistant only shows her the current weather by itself, so the script reads the forecast: up to seven days, with the hours when it rains. Chat and Discord get the same text through `todo/`. The integration gives amounts of rain, not chances.
+
+`prompt.md` has one line about the weather. Leave it out if you don't set this up.
 
 ## Music
 

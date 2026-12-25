@@ -60,7 +60,7 @@ TOOLS = [
 MEME_TOOL = tool("play_meme", "Play one of the server's memes when it fits the moment or they ask for it.", ["meme"],
                  meme=text("Its title or trigger from the list"))
 MINECRAFT_TOOL = tool("minecraft_status", "Ask how the Minecraft server and its reactor are doing.")
-# The owner's own todo list, only for the people in TODO_USERS. Same names as in todo/server.py.
+# The owner's own todo list and the weather at their home, only for the people in TODO_USERS. Same names as in todo/server.py.
 _ITEM = "A few words of the task, as they said them"
 _CATEGORY = "Leave out unless they named one, such as Home, Work, Projects or Errands"
 TODO_TOOLS = [
@@ -71,6 +71,8 @@ TODO_TOOLS = [
          ["item"], item=text(_ITEM), category=text(_CATEGORY)),
     tool("remove_todo", "Delete a task that won't be done from their list. For 'delete the dentist from my list'.",
          ["item"], item=text(_ITEM), category=text(_CATEGORY)),
+    tool("get_weather", "Read the weather at their home now and the forecast for the coming days. For 'will it rain tomorrow?' "
+         "or 'vai chover amanhã?'."),
 ]
 
 # What people write when they want something done, on text without accents. Only used to catch her claiming

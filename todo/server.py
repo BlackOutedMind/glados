@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""GLaDOS's todo list: a small HTTP service in front of Home Assistant's to-do lists.
+"""GLaDOS's todo list and weather: a small HTTP service in front of Home Assistant.
 
-Open WebUI reads /openapi.json and offers the four actions to her as tools; the
+Open WebUI reads /openapi.json and offers the actions to her as tools; the
 Discord bot calls the same ones. Every category is a list in Home Assistant, so
-its app, dashboards and voice assistant show the same tasks.
+its app, dashboards and voice assistant show the same tasks. The forecast is what the
+script in homeassistant/packages/glados_weather.yaml says, as in the voice assistant.
 
 Needs TODO_TOKEN, HA_URL and HA_TOKEN. Python 3.11+, standard library only.
   server.py                   run the service
@@ -86,6 +87,14 @@ class HomeAssistant:
     def act(self, action, entity_id, **data):
         self.call(f"/api/services/todo/{action}", {"entity_id": entity_id, **data})
 
+    def weather(self):
+        """What the glados_weather script says: the weather now and the coming days."""
+        answer = self.call("/api/services/script/glados_weather?return_response", {})
+        try:
+            return answer["service_response"]["message"]
+        except (KeyError, TypeError) as e:
+            raise OSError("The glados_weather script returned no message") from e
+
     def create_list(self, name):
         """A new Local To-do list. Returns its entity id."""
         try:
@@ -143,7 +152,7 @@ class TodoList:
             raise Problem(f'"{text}" matches more than one item. Nothing was changed. Ask which one: {options}')
         return matches[0]
 
-    # The four actions. Each returns a sentence for the model.
+    # The actions. Each returns a sentence for the model.
 
     def add(self, item, category=None, description=None):
         item = tidy(item, "item")
@@ -190,6 +199,9 @@ class TodoList:
                 found = self.find(items, tidy(item, "item"))
             self.home.act("remove_item", found["entity"], item=found["id"])
         return f'Removed "{found["text"]}" from {found["category"]}.'
+
+    def weather(self):
+        return self.home.weather()
 
 
 def read_markdown(text):
@@ -247,6 +259,8 @@ ACTIONS = {
                       {"item": FIND_PARAM, "category": CATEGORY_PARAM}, ["item"]),
     "remove_todo": ("remove", 'Delete a task that won\'t be done, for "delete the dentist from my list".',
                     {"item": FIND_PARAM, "category": CATEGORY_PARAM}, ["item"]),
+    "get_weather": ("weather", 'Read the weather at home now and the forecast for the coming days, for "what\'s the'
+                    ' weather?", "will it rain tomorrow?" or "do I need a jacket?".', {}, []),
 }
 
 
@@ -264,7 +278,7 @@ def openapi():
         }}
     return {
         "openapi": "3.1.0",
-        "info": {"title": "GLaDOS todo list", "description": "The user's todo list", "version": "1.0.0"},
+        "info": {"title": "GLaDOS todo list", "description": "The user's todo list and the weather at home", "version": "1.0.0"},
         "paths": paths,
     }
 
@@ -321,7 +335,8 @@ def make_server(todos, token, address):
                 self.reply(200, {"result": str(e)})  # not a failure: she should tell the user
             except OSError as e:
                 self.log_error("%s", e)
-                self.reply(500, {"error": "Home Assistant, which keeps the lists, did not answer properly. Assume nothing was changed."})
+                self.reply(500, {"error": "Home Assistant did not give a forecast. The weather is unknown." if method == "weather" else
+                                 "Home Assistant, which keeps the lists, did not answer properly. Assume nothing was changed."})
 
     return ThreadingHTTPServer(address, Handler)
 

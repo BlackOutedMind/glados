@@ -1,0 +1,86 @@
+# Gives her the weather forecast, from Home Assistant's own Open-Meteo integration.
+# Assist can only see the current weather of a weather entity, so this script reads the
+# forecast too. todo/server.py runs it as well, for chat and Discord.
+# Copy to <Home Assistant config>/packages/. See homeassistant/README.md.
+#
+# The days are made from the hourly forecast: the integration's daily one uses UTC days,
+# which start and end at the wrong hour everywhere else.
+
+script:
+  glados_weather:
+    alias: Weather forecast
+    description: >-
+      Reads the weather at home now and the forecast for the coming days, for "what's the weather?", "will it rain tomorrow?" or
+      "do I need a jacket?". Takes no arguments. Answer only what the user asked, from the returned message.
+    mode: queued
+    sequence:
+      - variables:
+          entity: "{{ integration_entities('open_meteo') | select('match', 'weather\\.') | first | default('') }}"
+      - if: "{{ entity == '' }}"
+        then:
+          - variables:
+              result:
+                message: The weather is unknown. Open-Meteo is not set up in Home Assistant, or it does not answer.
+          - stop: Not set up
+            response_variable: result
+      - action: weather.get_forecasts
+        target:
+          entity_id: "{{ entity }}"
+        data:
+          type: hourly
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          result:
+            message: >-
+              {%- set names = {'sunny': 'clear', 'clear-night': 'clear', 'partlycloudy': 'partly cloudy', 'fog': 'fog',
+                               'cloudy': 'cloudy', 'rainy': 'rain', 'pouring': 'heavy rain', 'snowy': 'snow',
+                               'lightning': 'thunderstorms'} -%}
+              {%- set hours = ((answer | default({}, true)).get(entity) or {}).get('forecast') or [] -%}
+              {%- if not hours or not has_value(entity) -%}
+                The weather is unknown. Open-Meteo does not answer.
+              {%- else -%}
+                {%- set degrees = state_attr(entity, 'temperature_unit') -%}
+                {%- set speed = state_attr(entity, 'wind_speed_unit') -%}
+                {%- set amount = state_attr(entity, 'precipitation_unit') -%}
+                {%- set wet = 0.01 if amount == 'in' else 0.2 -%}
+                {%- set today = now().date() -%}
+                Now: {{ names.get(states(entity), states(entity)) }}, {{ state_attr(entity, 'temperature') | round(0) }} {{ degrees }}, wind {{ state_attr(entity, 'wind_speed') | round(0) }} {{ speed }}.
+                {%- for offset in range(7) -%}
+                  {%- set date = today + timedelta(days=offset) -%}
+                  {%- set day = namespace(hours=[], rain=[]) -%}
+                  {%- for h in hours -%}
+                    {%- set at = as_local(as_datetime(h.datetime)) -%}
+                    {%- if at.date() == date -%}
+                      {%- set day.hours = day.hours + [h] -%}
+                      {%- if (h.precipitation or 0) >= wet -%}{%- set day.rain = day.rain + [at] -%}{%- endif -%}
+                    {%- endif -%}
+                  {%- endfor -%}
+                  {#- The last day can be cut short. Today always is, by the hours that have passed. -#}
+                  {%- if day.hours and (offset == 0 or day.hours | length >= 18) -%}
+                    {%- set seen = day.hours | map(attribute='condition') | select('string') | list -%}
+                    {%- set worst = ['lightning', 'snowy', 'pouring', 'rainy'] | select('in', seen) | first | default('') -%}
+                    {%- set usual = (seen | reject('in', ['lightning', 'snowy', 'pouring', 'rainy']) | list) or seen -%}
+                    {%- set temperatures = day.hours | map(attribute='temperature') | reject('none') | map('round', 0) | map('int') | list -%}
+                    {%- set gusts = day.hours | map(attribute='wind_gust_speed') | reject('none') | list -%}
+                    {{ '\n' }}{{ 'Rest of today, ' if offset == 0 else 'Tomorrow, ' if offset == 1 else '' }}{{ date.strftime('%A %-d %B') }}:
+                    {%- if usual and not (usual == seen and worst) %} {{ names.get(statistical_mode(usual), statistical_mode(usual)) }},{% endif -%}
+                    {%- if temperatures %} {{ temperatures | min }} to {{ temperatures | max }} {{ degrees }},{% endif -%}
+                    {%- if offset < 2 -%}
+                      {%- for part, start, end in [('morning', 6, 12), ('afternoon', 12, 18), ('tonight' if offset == 0 else 'evening', 18, 24)] -%}
+                        {%- set part_of_day = namespace(degrees=[]) -%}
+                        {%- for h in day.hours if h.temperature is not none and start <= as_local(as_datetime(h.datetime)).hour < end -%}
+                          {%- set part_of_day.degrees = part_of_day.degrees + [h.temperature] -%}
+                        {%- endfor -%}
+                        {%- if part_of_day.degrees %} {{ part }} {{ (part_of_day.degrees | average) | round(0) | int }},{% endif -%}
+                      {%- endfor -%}
+                    {%- endif -%}
+                    {%- if day.rain %} {{ names.get(worst, 'rain') }} between {{ day.rain[0].strftime('%H:%M') }} and {{ (day.rain[-1] + timedelta(hours=1)).strftime('%H:%M') }} ({{ day.hours | map(attribute='precipitation') | reject('none') | sum | round(1) }} {{ amount }})
+                    {%- elif worst in ['lightning', 'snowy'] %} a chance of {{ names[worst] }}
+                    {%- else %} no rain{% endif -%}
+                    {%- if gusts %}, gusts up to {{ gusts | max | round(0) }} {{ speed }}{% endif %}.
+                  {%- endif -%}
+                {%- endfor -%}
+              {%- endif -%}
+      - stop: Done
+        response_variable: result

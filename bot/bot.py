@@ -457,7 +457,7 @@ class Glados(commands.Bot):
                 return f"The meme was {await self.play_meme(guild, meme, channel)}."
             if name in TODO_NAMES:
                 # Checked again here: in a call or a chat, others can put words in her mouth.
-                return await self.todo(name, arguments) if self.may_use_todos(member) else "Failed: this list isn't theirs."
+                return await self.todo(name, arguments) if self.may_use_todos(member) else "Failed: this isn't theirs to ask."
             if name == "minecraft_status":
                 return await self.minecraft.status()
             return "There is no such tool."
