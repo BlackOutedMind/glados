@@ -201,8 +201,11 @@ class TodoList:
             self.home.act("remove_item", found["entity"], item=found["id"])
         return f'Removed "{found["text"]}" from {found["category"]}.'
 
-    def weather(self):
-        return self.home.script("glados_weather")
+    def weather(self, place=None, away=False):
+        """away: whoever asks may not know the weather at home, only elsewhere."""
+        # A city takes two requests to Open-Meteo.
+        return self.home.script("glados_weather", timeout=40, **({"place": tidy(place, "place")} if place else {}),
+                                **({"away": True} if away else {}))
 
     def list_inputs(self):
         return self.home.script("glados_list_inputs")
@@ -267,8 +270,10 @@ ACTIONS = {
                       {"item": FIND_PARAM, "category": CATEGORY_PARAM}, ["item"]),
     "remove_todo": ("remove", 'Delete a task that won\'t be done, for "delete the dentist from my list".',
                     {"item": FIND_PARAM, "category": CATEGORY_PARAM}, ["item"]),
-    "get_weather": ("weather", 'Read the weather at home now and the forecast for the coming days, for "what\'s the'
-                    ' weather?", "will it rain tomorrow?" or "do I need a jacket?".', {}, []),
+    "get_weather": ("weather", 'Read the weather now and the forecast for the coming days, at home or in any city, for "what\'s the'
+                    ' weather?", "will it rain tomorrow?" or "what\'s the weather in San Francisco?".',
+                    {"place": {"type": "string", "description": "Leave out for home. Only if the user named a city: its full English"
+                               " name, e.g. London, or Paris, Texas"}}, []),
     "list_inputs": ("list_inputs", 'Read which inputs the receiver (the AVR, the home theater) has and which one is on, for "what'
                     ' inputs are there?" or "what is the receiver on?". Changes nothing.', {}, []),
     "switch_receiver": ("switch_receiver", 'Switch the input of the receiver (the AVR, the home theater), for "switch to the PlayStation",'
@@ -350,6 +355,8 @@ def make_server(todos, token, address):
                 return self.reply(400, {"error": f"Bad JSON: {e}"})
             # Models sometimes send "" or null for a field they mean to leave out.
             args = {k: body.get(k) or None for k in properties}
+            if method == "weather" and body.get("away"):   # from the Discord bot; not for the model to know
+                args["away"] = True
             try:
                 self.reply(200, {"result": getattr(todos, method)(**args)})
             except Problem as e:

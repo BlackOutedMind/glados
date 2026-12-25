@@ -42,7 +42,7 @@ class FakeHome:
             self.data["todo." + body["todo_list_name"].lower()] = (body["todo_list_name"], [])
             return {"type": "create_entry"}
         if path == "/api/services/script/glados_weather?return_response":
-            return {"changed_states": [], "service_response": {"message": "Now: clear, 21 °C."}}
+            return {"changed_states": [], "service_response": {"message": f"Now: clear, 21 °C. {body or ''}".strip()}}
         if path == "/api/services/script/glados_list_inputs?return_response":
             return {"service_response": {"message": "The receiver is on, and its input is TV."}}
         if path == "/api/services/script/glados_switch_receiver?return_response":
@@ -151,6 +151,8 @@ class Http(Base):
 
     def test_weather(self):
         self.assertEqual(self.call("/get_weather", b"{}"), (200, {"result": "Now: clear, 21 °C."}))
+        self.assertIn("{'place': 'Paris', 'away': True}", self.call("/get_weather", b'{"place": "Paris", "away": true}')[1]["result"])
+        self.assertIn("{'away': True}", self.call("/get_weather", b'{"place": "", "away": true}')[1]["result"])
         self.fake.down = True
         status, body = self.call("/get_weather", b"{}")
         self.assertEqual(status, 500)

@@ -54,7 +54,9 @@ The forecast comes from [Open-Meteo](https://open-meteo.com), which needs no acc
 3. Check the configuration, and restart Home Assistant.
 4. Under Settings > Voice assistants > Expose, expose the script **Weather forecast**.
 
-Home Assistant only shows her the current weather by itself, so the script reads the forecast: up to seven days, with the hours when it rains. Chat and Discord get the same text through `todo/`. The integration gives amounts of rain, not chances.
+Home Assistant only shows her the current weather by itself, so the script reads the forecast: up to seven days, with the hours when it rains. Chat and Discord get the same text through `todo/`. It gives amounts of rain, not chances.
+
+When you name another city, the script finds it and its forecast at Open-Meteo directly, in your home's units and the city's own time.
 
 `prompt.md` has one line about the weather. Leave it out if you don't set this up.
 

@@ -30,7 +30,7 @@ If your user id isn't 1000, set `BOT_UID` and `BOT_GID`.
 ## Good to know
 
 - **She acts with the rights of whoever asks.** No one can make her create an event, or read or write in a channel, that they couldn't themselves. She never pings anyone.
-- **Your todo list** is only for the Discord user ids in `TODO_USERS`. For everyone else she has no such tool. The same people can ask for the weather at your home and switch the receiver's input. What she reads out is posted where you ask, so ask in private if others shouldn't see it.
+- **Your todo list** is only for the Discord user ids in `TODO_USERS`. For everyone else she has no such tool. The same people can ask for the weather at your home (everyone can ask about other cities) and switch the receiver's input. What she reads out is posted where you ask, so ask in private if others shouldn't see it.
 - **Calls:** her voice only knows English, so she answers in English there. Hearing is set to Portuguese; change `STT_LANGUAGE`, or use `auto`, which is slower. What she hears and says is also posted in the channel she was called from: `VOICE_POST_TRANSCRIPTS=0` stops that.
 - **Encrypted calls:** Discord encrypts every call end to end, and discord.py can't receive sound. `hearing.py` does that itself. `davey` stays at 0.1.7: discord.py 2.7.1 doesn't work properly with 0.2. If she can't decrypt a call for a while, she leaves and rejoins.
 - **Links** for `!learn` must be from YouTube, and downloads never fetch other addresses, so nobody can point her at your home network.

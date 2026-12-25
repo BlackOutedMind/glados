@@ -24,7 +24,7 @@ from discord.ext import commands, tasks
 import brat
 import days
 import polls
-from brain import BRAT_STYLES, MEME_TOOL, MINECRAFT_TOOL, TODO_TOOLS, TOOLS, Brain, Unreachable
+from brain import BRAT_STYLES, CITY_WEATHER_TOOL, MEME_TOOL, MINECRAFT_TOOL, TODO_TOOLS, TOOLS, Brain, Unreachable
 from call import Call, Speech, VoiceOffline, wake_pattern
 from memes import MemeError, Memes, is_youtube, parse
 from minecraft import Minecraft
@@ -375,7 +375,7 @@ class Glados(commands.Bot):
             return answer["result"]
 
     def tools_for(self, guild, member):
-        todos = TODO_TOOLS if self.may_use_todos(member) else []
+        todos = TODO_TOOLS if self.may_use_todos(member) else [CITY_WEATHER_TOOL] if self.settings.todo_url and self.settings.todo_token else []
         if guild is None:
             return [t for t in TOOLS if t["function"]["name"] == "make_brat"] + todos
         found = [*TOOLS, *todos]
@@ -455,6 +455,10 @@ class Glados(commands.Bot):
                 if not meme:
                     return "Failed: there is no such meme."
                 return f"The meme was {await self.play_meme(guild, meme, channel)}."
+            if name == "get_weather" and not self.may_use_todos(member):
+                if not (self.settings.todo_url and self.settings.todo_token):
+                    return "There is no such tool."
+                return await self.todo(name, {"place": str(get("place") or ""), "away": True})   # never the owner's home
             if name in TODO_NAMES:
                 # Checked again here: in a call or a chat, others can put words in her mouth.
                 return await self.todo(name, arguments) if self.may_use_todos(member) else "Failed: this isn't theirs to ask."
