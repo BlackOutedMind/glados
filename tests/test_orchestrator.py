@@ -422,6 +422,19 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(toolcalls.parse("intent__turn_on{name: Lamp}", names), [("intent__turn_on", {"name": "Lamp"})])
         self.assertEqual(toolcalls.parse("same()", names), [])
 
+    async def test_our_scripts_by_an_invented_name(self):
+        name = "script__glados_switch_receiver"
+        offer = toolcalls.Offer({"tools": [
+            {"function": {"name": n, "parameters": {"properties": {"input": {"type": "string"}}}}} for n in (name, "intent__HassTurnOn")]})
+        for text in ('intent__HassSwitchReceiver{input:<|"|>TV<|"|>}', 'HassSwitchReceiver(input="TV")\nThe receiver is on TV.'): 
+            with self.subTest(text):
+                pieces = await self.stream(text, offer)
+                self.assertEqual([c["function"] for p in pieces for c in p["message"].get("tool_calls", [])],
+                                 [{"index": 0, "name": name, "arguments": {"input": "TV"}}])
+                self.assertEqual("".join(p["message"]["content"] for p in pieces), "")
+        # Without the input there is nothing to do, but her claim that it's done mustn't stand.
+        self.assertEqual(offer.settle("intent__HassSwitchReceiver.\nIt is on TV."), ([], toolcalls.NOT_DONE))
+
     async def test_bare_names_and_repeats(self):
         off, stop, add = "intent__HassTurnOff", "script__stop_music", "add_todo"
         lamp, milk = (off, {"name": "Lamp"}), (add, {"item": "milk"})

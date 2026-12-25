@@ -1,6 +1,6 @@
 # Home Assistant
 
-Makes her the voice assistant, and gives her the to-do lists, music and the weather forecast. Tested with Home Assistant 2026.12.2.
+Makes her the voice assistant, and gives her the to-do lists, music, the weather forecast and the receiver's inputs. Tested with Home Assistant 2026.12.2.
 
 ## Voice and chat
 
@@ -51,6 +51,18 @@ The forecast comes from [Open-Meteo](https://open-meteo.com), which needs no acc
 Home Assistant only shows her the current weather by itself, so the script reads the forecast: up to seven days, with the hours when it rains. Chat and Discord get the same text through `todo/`. The integration gives amounts of rain, not chances.
 
 `prompt.md` has one line about the weather. Leave it out if you don't set this up.
+
+## Receiver inputs
+
+For a receiver in the **Denon AVR Network Receivers** integration (Denon or Marantz). Without this she can play music on it, but not switch its input.
+
+1. Copy `packages/glados_receiver.yaml` to the `packages` folder (steps 1 and 2 under Music).
+2. Check the configuration, then reload **Scripts** under Developer tools > YAML.
+3. Under Settings > Voice assistants > Expose, expose the scripts **Receiver inputs** and **Switch the receiver input**.
+
+She finds an input by a few words: "steam" is `Steam Deck`, and "network" is `NET`. If two inputs fit, she asks which one. For your own words, rename the input on the receiver. If the receiver is off, she turns it on. Afterwards she reads the input back, because Home Assistant reports no error when the receiver refuses.
+
+Chat and Discord use the same scripts through `todo/`. With more than one receiver, write yours in the file. `prompt.md` has two lines about the receiver. Leave them out if you don't set this up.
 
 ## Music
 

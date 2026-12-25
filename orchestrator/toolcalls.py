@@ -68,7 +68,13 @@ def _loose(text, keys):
 def _known(names):
     """Every way she may write a tool's name. Home Assistant's are like script__play, and she drops the prefix."""
     short = [n.rpartition("__")[2] for n in names]
-    return {**{s: n for s, n in zip(short, names) if short.count(s) == 1}, **{n: n for n in names}}
+    known = {s: n for s, n in zip(short, names) if short.count(s) == 1}
+    # Among Home Assistant's own tools she renames our scripts to match: glados_switch_receiver becomes intent__HassSwitchReceiver.
+    for s, n in list(known.items()):
+        if s.startswith("glados_"):
+            invented = "Hass" + "".join(part.capitalize() for part in s.split("_")[1:])
+            known = {invented: n, "intent__" + invented: n, **known}
+    return {**known, **{n: n for n in names}}
 
 
 def _pattern(known):

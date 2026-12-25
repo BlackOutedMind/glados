@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""GLaDOS's todo list and weather: a small HTTP service in front of Home Assistant.
+"""GLaDOS's todo list, weather and receiver: a small HTTP service in front of Home Assistant.
 
 Open WebUI reads /openapi.json and offers the actions to her as tools; the
 Discord bot calls the same ones. Every category is a list in Home Assistant, so
-its app, dashboards and voice assistant show the same tasks. The forecast is what the
-script in homeassistant/packages/glados_weather.yaml says, as in the voice assistant.
+its app, dashboards and voice assistant show the same tasks. The forecast and the
+receiver's inputs come from the scripts in homeassistant/packages/ that the voice
+assistant uses too.
 
 Needs TODO_TOKEN, HA_URL and HA_TOKEN. Python 3.11+, standard library only.
   server.py                   run the service
@@ -61,12 +62,12 @@ class HomeAssistant:
     def __init__(self, url, token):
         self.url, self.token = url.rstrip("/"), token
 
-    def call(self, path, body=None):
+    def call(self, path, body=None, timeout=15):
         request = urllib.request.Request(
             self.url + path, None if body is None else json.dumps(body).encode(),
             {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(request, timeout=15) as response:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
                 return json.load(response)
         except ValueError as e:
             raise OSError(f"{path}: not JSON: {e}") from e
@@ -87,13 +88,13 @@ class HomeAssistant:
     def act(self, action, entity_id, **data):
         self.call(f"/api/services/todo/{action}", {"entity_id": entity_id, **data})
 
-    def weather(self):
-        """What the glados_weather script says: the weather now and the coming days."""
-        answer = self.call("/api/services/script/glados_weather?return_response", {})
+    def script(self, name, timeout=15, **fields):
+        """Run a script of homeassistant/packages/ and return its message."""
+        answer = self.call(f"/api/services/script/{name}?return_response", fields, timeout)
         try:
             return answer["service_response"]["message"]
         except (KeyError, TypeError) as e:
-            raise OSError("The glados_weather script returned no message") from e
+            raise OSError(f"The {name} script returned no message") from e
 
     def create_list(self, name):
         """A new Local To-do list. Returns its entity id."""
@@ -201,7 +202,14 @@ class TodoList:
         return f'Removed "{found["text"]}" from {found["category"]}.'
 
     def weather(self):
-        return self.home.weather()
+        return self.home.script("glados_weather")
+
+    def list_inputs(self):
+        return self.home.script("glados_list_inputs")
+
+    def switch_receiver(self, input):
+        # A receiver that is off takes a while to start.
+        return self.home.script("glados_switch_receiver", timeout=75, input=tidy(input, "input"))
 
 
 def read_markdown(text):
@@ -261,6 +269,19 @@ ACTIONS = {
                     {"item": FIND_PARAM, "category": CATEGORY_PARAM}, ["item"]),
     "get_weather": ("weather", 'Read the weather at home now and the forecast for the coming days, for "what\'s the'
                     ' weather?", "will it rain tomorrow?" or "do I need a jacket?".', {}, []),
+    "list_inputs": ("list_inputs", 'Read which inputs the receiver (the AVR, the home theater) has and which one is on, for "what'
+                    ' inputs are there?" or "what is the receiver on?". Changes nothing.', {}, []),
+    "switch_receiver": ("switch_receiver", 'Switch the input of the receiver (the AVR, the home theater), for "switch to the PlayStation",'
+                  ' "change the input to TV" or "put the receiver on network". Turns it on if it is off.',
+                  {"input": {"type": "string", "description": "The input in the user's own words, e.g. PlayStation, TV or network"}},
+                  ["input"]),
+}
+
+# What she hears when Home Assistant fails, where it isn't about the lists.
+FAILED = {
+    "weather": "Home Assistant did not give a forecast. The weather is unknown.",
+    "list_inputs": "Home Assistant did not answer properly. The receiver's inputs are unknown.",
+    "switch_receiver": "Home Assistant did not answer properly. The receiver may not have switched.",
 }
 
 
@@ -278,7 +299,7 @@ def openapi():
         }}
     return {
         "openapi": "3.1.0",
-        "info": {"title": "GLaDOS todo list", "description": "The user's todo list and the weather at home", "version": "1.0.0"},
+        "info": {"title": "GLaDOS todo list", "description": "The user's todo list, and the weather and the receiver at home", "version": "1.0.0"},
         "paths": paths,
     }
 
@@ -335,8 +356,8 @@ def make_server(todos, token, address):
                 self.reply(200, {"result": str(e)})  # not a failure: she should tell the user
             except OSError as e:
                 self.log_error("%s", e)
-                self.reply(500, {"error": "Home Assistant did not give a forecast. The weather is unknown." if method == "weather" else
-                                 "Home Assistant, which keeps the lists, did not answer properly. Assume nothing was changed."})
+                self.reply(500, {"error": FAILED.get(
+                    method, "Home Assistant, which keeps the lists, did not answer properly. Assume nothing was changed.")})
 
     return ThreadingHTTPServer(address, Handler)
 

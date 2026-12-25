@@ -11,8 +11,8 @@ A sarcastic assistant for a homelab: chat, voice, a Discord bot, music, a todo l
 | [`openwebui/`](openwebui/README.md) | management script | Her personality, tools and speech settings for Open WebUI |
 | [`bot/`](bot/README.md) | management server | Discord: talk, calls, game nights, memes |
 | [`music/`](music/README.md) | Tesla P4 VM | Music from the library, Spotify and the radio |
-| [`todo/`](todo/README.md) | Tesla P4 VM | Your Home Assistant to-do lists and the weather, for chat and Discord |
-| [`homeassistant/`](homeassistant/README.md) | Home Assistant | Voice assistant, with scripts for music, tasks and the weather |
+| [`todo/`](todo/README.md) | Tesla P4 VM | Your Home Assistant to-do lists, the weather and the receiver's inputs, for chat and Discord |
+| [`homeassistant/`](homeassistant/README.md) | Home Assistant | Voice assistant, with scripts for music, tasks, the weather and the receiver |
 | [`caddy/`](caddy/README.md) | management server | HTTPS at home, for the microphone |
 | [`hosts/desktop/`](hosts/desktop) | desktop | Notices when you use the desktop, so she leaves its GPU alone |
 | [`persona/`](persona) | | Her prompts |

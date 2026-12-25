@@ -1,0 +1,160 @@
+# Lets her switch the input of a Denon or Marantz receiver, and say which inputs it has.
+# Assist has no tool of its own for inputs. todo/server.py runs these scripts too, for chat and Discord.
+# Copy to <Home Assistant config>/packages/. See homeassistant/README.md.
+#
+# The names of the inputs come from the receiver, so renaming one there is enough.
+# With more than one receiver, write the entity id of yours in both "receiver" lines.
+
+script:
+  glados_list_inputs:
+    alias: Receiver inputs
+    description: >-
+      Reads which inputs the receiver (the AVR, the home theater) has and which one is on, for "what inputs are there?", "which inputs
+      can you change to?" or "what is the receiver on?". Takes no arguments. Changes nothing. Tell the user the returned message.
+    mode: queued
+    sequence:
+      - variables:
+          receiver: &receiver >-
+            {{ integration_entities('denonavr') | select('match', 'media_player\\.') | reject('search', 'zone_?[23]') | first | default('') }}
+      - variables:
+          result:
+            message: >-
+              {%- set inputs = state_attr(receiver, 'source_list') or [] if receiver else [] -%}
+              {%- if not receiver or not has_value(receiver) -%}
+                The receiver does not answer Home Assistant, so its inputs are unknown.
+              {%- else -%}
+                The receiver is {{ 'off' if is_state(receiver, 'off') else 'on' }}
+                {%- if state_attr(receiver, 'source') and not is_state(receiver, 'off') %}, and its input is {{ state_attr(receiver, 'source') }}{% endif %}.
+                {%- if inputs %} You can switch it to: {{ inputs | join(', ') }}.
+                {%- else %} It only tells its inputs while it is on.{% endif -%}
+              {%- endif -%}
+      - stop: Done
+        response_variable: result
+
+  glados_switch_receiver:
+    alias: Switch the receiver input
+    description: >-
+      Switches the input of the receiver (the AVR, the home theater), for "switch to the PlayStation", "change the input to TV" or
+      "put the receiver on network". Turns the receiver on if it is off. Tell the user the returned message.
+    mode: queued
+    fields:
+      input:
+        name: Input
+        description: The input in the user's own words, such as PlayStation, TV or network.
+        example: PlayStation
+        required: true
+        selector:
+          text:
+    sequence:
+      - variables:
+          receiver: *receiver
+          asked: "{{ input | default('', true) | string | trim }}"
+          problem: >-
+            {%- if not receiver or not has_value(receiver) -%}
+              The receiver does not answer Home Assistant. Nothing was changed.
+            {%- elif not asked -%}
+              No input was named. Nothing was changed. Ask which one: {{ (state_attr(receiver, 'source_list') or []) | join(', ') }}.
+            {%- endif -%}
+      - &stop_on_problem
+        if: "{{ problem | trim != '' }}"
+        then:
+          - variables:
+              result:
+                message: "{{ problem | trim }}"
+          - stop: Nothing to do
+            response_variable: result
+
+      # After a restart of Home Assistant, a receiver that is off may not have told its inputs yet.
+      - if: "{{ is_state(receiver, 'off') and not state_attr(receiver, 'source_list') }}"
+        then: &turn_on
+          - action: media_player.turn_on
+            target:
+              entity_id: "{{ receiver }}"
+            continue_on_error: true
+          - repeat:
+              sequence:
+                - delay: 2
+                - action: homeassistant.update_entity
+                  data:
+                    entity_id: "{{ receiver }}"
+                  continue_on_error: true
+              until: "{{ repeat.index >= 10 or (has_value(receiver) and not is_state(receiver, 'off') and (state_attr(receiver, 'source_list') or []) | length > 0) }}"
+
+      # Find the input by a few loosely spoken words. More than one that fits is a question for the user.
+      - variables:
+          found: >-
+            {%- macro plain(text) -%}
+              {%- set same = {'ps': 'playstation', 'network': 'net', 'ethernet': 'net', 'radio': 'tuner', 'fm': 'tuner', 'television': 'tv',
+                              'vinyl': 'phono', 'turntable': 'phono', 'record': 'phono', 'auxiliary': 'aux', 'one': '1', 'two': '2',
+                              'three': '3', 'four': '4', 'five': '5', 'six': '6'} -%}
+              {%- set filler = ['the', 'a', 'my', 'to', 'on', 'input', 'source', 'player', 'console', 'receiver', 'avr', 'please'] -%}
+              {%- set words = namespace(all=[]) -%}
+              {%- for word in text | lower | regex_findall('[^\\W\\d_]+|\\d+') if word not in filler -%}
+                {%- set words.all = words.all + [same.get(word, word)] -%}
+              {%- endfor -%}
+              {{ words.all | join(' ') }}
+            {%- endmacro -%}
+            {%- set wanted = plain(asked) | trim -%}
+            {%- set fits = namespace(exact=[], part=[], loose=[]) -%}
+            {%- for name in state_attr(receiver, 'source_list') or [] if wanted -%}
+              {%- set known = plain(name) | trim -%}
+              {%- set joined, known_joined = wanted | replace(' ', ''), known | replace(' ', '') -%}
+              {%- if name | lower == asked | lower or joined == known_joined -%}
+                {%- set fits.exact = fits.exact + [name] -%}
+              {%- elif wanted.split() | reject('in', known.split()) | list | length == 0 -%}
+                {%- set fits.part = fits.part + [name] -%}
+              {%- elif known and (joined | length > 3 and joined in known_joined or known_joined | length > 3 and known_joined in joined
+                                  or known.split() | reject('in', wanted.split()) | list | length == 0) -%}
+                {%- set fits.loose = fits.loose + [name] -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {{ fits.exact[:1] or fits.part or fits.loose }}
+      - variables:
+          target: "{{ found[0] if found | length == 1 else '' }}"
+          problem: >-
+            {%- if found | length > 1 -%}
+              "{{ asked }}" can mean {{ found | join(' or ') }}. Nothing was changed. Ask the user which one.
+            {%- elif not found and state_attr(receiver, 'source_list') -%}
+              The receiver has no input called "{{ asked }}". Nothing was changed. Its inputs are: {{ state_attr(receiver, 'source_list') | join(', ') }}.
+            {%- elif not found -%}
+              The receiver does not say which inputs it has. The input was not changed.
+            {%- endif -%}
+      - *stop_on_problem
+
+      - if: "{{ is_state(receiver, 'off') }}"
+        then: *turn_on
+
+      # Home Assistant reports no error when the receiver refuses, and one that has just turned on can miss the first try.
+      - variables:
+          # HEOS and the network are one input, which goes by several names.
+          network: ['net', 'network', 'heos', 'heos music', 'online music', 'spotify']
+          accepted: "{{ network if target | lower in network else [target | lower] }}"
+      - repeat:
+          sequence:
+            - if: "{{ repeat.index in [1, 5] }}"
+              then:
+                - action: media_player.select_source
+                  target:
+                    entity_id: "{{ receiver }}"
+                  data:
+                    source: "{{ target }}"
+                  continue_on_error: true
+            - delay: 1
+            - action: homeassistant.update_entity
+              data:
+                entity_id: "{{ receiver }}"
+              continue_on_error: true
+          until: "{{ repeat.index >= 10 or (not is_state(receiver, 'off') and state_attr(receiver, 'source') | string | lower in accepted) }}"
+      - variables:
+          result:
+            message: >-
+              {%- set now_on = state_attr(receiver, 'source') -%}
+              {%- if is_state(receiver, 'off') -%}
+                The receiver did not turn on, so its input was not changed.
+              {%- elif now_on | string | lower in accepted -%}
+                The receiver is now on {{ target }}.
+              {%- else -%}
+                The receiver did not switch to {{ target }}.{% if now_on %} It is still on {{ now_on }}.{% endif %}
+              {%- endif -%}
+      - stop: Done
+        response_variable: result

@@ -28,7 +28,7 @@ class FakeHome:
         self.data = {f"todo.{name.lower()}": (name, list(items)) for name, items in lists.items()}
         self.may_create, self.down, self.count = True, False, 0
 
-    def call(self, path, body=None):
+    def call(self, path, body=None, timeout=15):
         if self.down:
             raise urllib.error.URLError("refused")
         if path == "/api/states":
@@ -43,6 +43,10 @@ class FakeHome:
             return {"type": "create_entry"}
         if path == "/api/services/script/glados_weather?return_response":
             return {"changed_states": [], "service_response": {"message": "Now: clear, 21 °C."}}
+        if path == "/api/services/script/glados_list_inputs?return_response":
+            return {"service_response": {"message": "The receiver is on, and its input is TV."}}
+        if path == "/api/services/script/glados_switch_receiver?return_response":
+            return {"service_response": {"message": f"The receiver is now on {body['input']}."}}
         action = path.rpartition("/")[2]
         if action == "get_items?return_response":
             return {"service_response": {e: {"items": [dict(i) for i in self.data[e][1]]} for e in body["entity_id"]}}
@@ -151,6 +155,15 @@ class Http(Base):
         status, body = self.call("/get_weather", b"{}")
         self.assertEqual(status, 500)
         self.assertIn("weather is unknown", body["error"])
+
+    def test_receiver(self):
+        self.assertEqual(self.call("/list_inputs", b"{}"), (200, {"result": "The receiver is on, and its input is TV."}))
+        self.assertEqual(self.call("/switch_receiver", b'{"input": "Tuner"}'), (200, {"result": "The receiver is now on Tuner."}))
+        self.assertIn("No input was given", self.call("/switch_receiver", b"{}")[1]["result"])
+        self.fake.down = True
+        status, body = self.call("/switch_receiver", b'{"input": "Tuner"}')
+        self.assertEqual(status, 500)
+        self.assertIn("may not have switched", body["error"])
 
     def test_home_assistant_is_off(self):
         self.fake.down = True
