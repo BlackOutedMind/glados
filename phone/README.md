@@ -36,7 +36,8 @@ tail -f ~/glados-phone/voice.log              # wait for "Ready", then Ctrl+C
 So that Android leaves it alone:
 
 - In the phone's settings, set the battery use of Termux to unrestricted.
-- To start by itself after a reboot, install [Termux:Boot](https://f-droid.org/packages/com.termux.boot/) from F-Droid, like Termux itself, and open it once.
+- On a OnePlus, also allow background activity and auto launch for Termux, lock it with the padlock in the recent apps, and don't use "Close all". OxygenOS closed Termux twice within an hour in the first test, wake lock or not; `adb shell dumpsys activity exit-info com.termux` showed `OTHER KILLS BY SYSTEM` with `o-kill`. The orchestrator then uses the next machine.
+- To start by itself after a reboot, install [Termux:Boot](https://f-droid.org/packages/com.termux.boot/) from F-Droid, like Termux itself, and open it once. She starts after the phone is first unlocked.
 - Give the phone a fixed address in your router.
 
 ## 3. Tell the orchestrator
@@ -54,6 +55,12 @@ Then `docker compose up -d` there. If the phone is off, speech goes to the next 
 ## Check the speed with the screen off
 
 Android may give an app slower cores once the screen is off. Turn it off, wait a few minutes, have her say something long, and look at the log. Each sentence has a line such as `6.0 s of speech in 2.5 s`. If that got much worse, keep the screen on and dim.
+
+## Ava on the same phone
+
+[Ava](../homeassistant/README.md) listens for "Hey GLaDOS" but doesn't start with the phone. `open-ava.sh` opens it after a reboot, once the phone is unlocked. For that, turn on **Autostart service** in Ava's settings, and allow Termux to **display over other apps** in the phone's settings, or Android blocks it. Not tried on a real phone yet. Ava needs the same battery settings as Termux.
+
+A phone that only listens needs Termux, Termux:Boot and a copy of `open-ava.sh` in `~/.termux/boot/`.
 
 ## Settings
 

@@ -116,7 +116,7 @@ def main():
     make_text(out)
     make_voice(out)
     make_language(out)
-    for file in [HERE / "server.py", HERE / "frontend.py", HERE / "install.sh", HERE / "start.sh",
+    for file in [HERE / "server.py", HERE / "frontend.py", HERE / "install.sh", HERE / "start.sh", HERE / "open-ava.sh",
                  HERE.parent / "voice" / "speech_text.py"]:
         shutil.copy(file, out)
     print("Made", out)
