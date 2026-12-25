@@ -1,6 +1,6 @@
 # Home Assistant
 
-Makes her the voice assistant, and gives her the to-do lists, music and the weather forecast. Tested with Home Assistant 2026.12.2. There is no "Hey GLaDOS" wake word yet.
+Makes her the voice assistant, and gives her the to-do lists, music and the weather forecast. Tested with Home Assistant 2026.12.2.
 
 ## Voice and chat
 
@@ -9,6 +9,16 @@ Makes her the voice assistant, and gives her the to-do lists, music and the weat
 3. Under Settings > Voice assistants, add an assistant with that agent, `faster-whisper` and `glados`.
 
 Her personality comes with the model. `prompt.md` only says what she can do here. The orchestrator uses the same context size for everyone, whatever is set here.
+
+## "Hey GLaDOS" on a phone
+
+[Ava](https://github.com/brownard/Ava), an Android app, listens on the phone and sends sound to Home Assistant only after the wake word. Needs Android 8 or newer and a phone that stays plugged in.
+
+1. Install Ava, allow the microphone, and set its battery use to unrestricted.
+2. Copy the `wakeword` folder to the phone. In Ava's settings, choose it under **Custom wake words** and pick **Hey GLaDOS**. Then start the service.
+3. Under Settings > Devices & services, add the discovered **ESPHome** device, or the phone's address with port 6053, and choose her assistant for it.
+
+The wake word is by [Tater Totterson](https://github.com/TaterTotterson/Tater-Wake-Words) (MIT). With computer-made voices it woke for 99% of clear phrases, 95% of distant ones and 86% of noisy ones, and by mistake 5 times in 5.4 hours of recorded speech. For fewer mistakes, raise `probability_cutoff` in the `.json` to `0.98`. "Hey Carlos" also wakes her. Ava's port has no password, so use it only at home.
 
 ## Todo list
 

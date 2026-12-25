@@ -239,6 +239,18 @@ class Chat(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.05)
         self.fail("it never happened")
 
+    async def test_a_phone_that_only_speaks(self):
+        host, port = await FakeVoice().start(self)
+        o = orchestrator.Orchestrator({"NODES": f"tesla=127.0.0.2,phone={host}", "LLM_NODES": "tesla",
+                                       "VOICE_NODES": "phone,tesla", "NODE_HTTP_PORT": "1", "NODE_TTS_PORT": str(port),
+                                       "NODE_STT_PORT": "1", "PERSONA_DIR": str(ROOT / "persona"),
+                                       "HABITS_FILE": str(Path(self.folder.name) / "none.json")})
+        o.http = self.o.http
+        await o.poll(o.nodes["phone"])
+        self.assertEqual(o.tts_addresses(), [(host, port)])
+        self.assertEqual(o.stt_addresses(), [])
+        self.assertEqual([n.name for n in o.llm_nodes()], ["tesla"])
+
     async def test_her_personality_is_added_for_glados_only(self):
         hello = [{"role": "system", "content": "Lights: kitchen."}, {"role": "user", "content": "Hi"}]
         r = await self.client.post("/api/chat", json={"model": "glados", "messages": hello, "options": {"num_ctx": 99}, "keep_alive": -1})

@@ -107,7 +107,7 @@ class Orchestrator:
         now = (node.up, node.status.get("busy"), node.tts, node.stt)
         if now != was:
             log.info("%s: %s, voice %s, hearing %s", node.name,
-                     "down" if not node.up else busy or "free", *("on" if x else "off" for x in now[2:]))
+                     "no node service" if not node.up else busy or "free", *("on" if x else "off" for x in now[2:]))
 
     async def watch(self):
         while True:

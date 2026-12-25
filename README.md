@@ -7,6 +7,7 @@ A sarcastic assistant for a homelab: chat, voice, a Discord bot, music, a todo l
 | [`orchestrator/`](orchestrator/README.md) | management server | One address for chat and speech. Picks a machine that is free |
 | [`node/`](node/README.md) | each GPU machine | Ollama, and a small service that says whether the machine is free |
 | [`voice/`](voice/README.md) | each GPU machine | Her speech and her hearing |
+| [`phone/`](phone/README.md) | an Android phone | Optional: her speech on a fast phone, so no computer has to do it |
 | [`openwebui/`](openwebui/README.md) | management script | Her personality, tools and speech settings for Open WebUI |
 | [`bot/`](bot/README.md) | management server | Discord: talk, calls, game nights, memes |
 | [`music/`](music/README.md) | Tesla P4 VM | Music from the library, Spotify and the radio |
@@ -20,7 +21,7 @@ A sarcastic assistant for a homelab: chat, voice, a Discord bot, music, a todo l
 
 ## How the work is split
 
-Chat goes to the Tesla P4 first and speech to the desktop first, so with both free each does one. While the desktop is in use, the P4 does everything, with speech on its CPU. If the P4 is off, the desktop does everything.
+Chat goes to the Tesla P4 first and speech to the desktop first, so with both free each does one. While the desktop is in use, the P4 does everything, with speech on its CPU. If the P4 is off, the desktop does everything. With a phone in `VOICE_NODES`, speech goes there first and hearing stays on the other two.
 
 ## Install order
 
@@ -28,7 +29,8 @@ Chat goes to the Tesla P4 first and speech to the desktop first, so with both fr
 2. `orchestrator/` on the management server, then check it with `orchestrator/benchmark.py`
 3. `music/` on the Tesla P4 VM, the to-do lists from `homeassistant/`, then `todo/` on the Tesla P4 VM
 4. `openwebui/apply.py`
-5. `bot/`, `homeassistant/` and, if you want it, `caddy/`
+5. `phone/`, if you have a fast spare phone
+6. `bot/`, `homeassistant/` and, if you want it, `caddy/`
 
 ## Security
 

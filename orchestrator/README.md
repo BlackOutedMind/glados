@@ -39,8 +39,8 @@ In `.env` beside `compose.yaml`:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `NODES` | `tesla=192.168.1.140,desktop=192.168.1.90` | GPU machines, best for chat first |
-| `LLM_NODES` | all of `NODES` | Order for chat |
+| `NODES` | `tesla=192.168.1.140,desktop=192.168.1.90` | Machines, best for chat first |
+| `LLM_NODES` | all of `NODES` | Order for chat. Set it if `NODES` has a machine that only speaks, such as a [phone](../phone/README.md) |
 | `VOICE_NODES` | `desktop,tesla` | Order for speech |
 | `LLM_MODEL` | `gemma4:e4b-it-qat` | The shared model |
 | `EXACT_MODELS` | `k2-horizon:7b` | Other models that may be asked for by name |

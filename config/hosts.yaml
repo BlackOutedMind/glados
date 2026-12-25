@@ -13,7 +13,7 @@ orchestrator:
   host: 192.168.1.110
   role: management        # Home Assistant, Discord bot, orchestrator, Caddy. No heavy compute.
   llm_order: [tesla, desktop]
-  voice_order: [desktop, tesla]
+  voice_order: [oneplus, desktop, tesla]   # the phone only speaks; hearing starts at the desktop
   ports:
     api: 11434            # Ollama and OpenAI APIs, speech, web page
     api_again: 8765       # the same, for callers that expect speech there
@@ -44,6 +44,13 @@ gpu_hosts:
       node: 8766          # node/
       tts: 10201          # Wyoming, voice/compose.yaml
       stt: 10301          # Wyoming, voice/compose.yaml
+
+phones:                   # see phone/README.md
+  oneplus:                # OnePlus 12, always plugged in. Its address is in orchestrator/.env
+    can_run: [tts]
+    ports:
+      tts: 10201          # Wyoming
+      ava: 6053           # the Ava app, which listens for "Hey GLaDOS"
 
 voice:                    # see voice/README.md
   device: {tesla: cpu, desktop: cuda}    # the P4's memory is for the LLM
