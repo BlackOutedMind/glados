@@ -1,11 +1,10 @@
-# Voice node: run on the Tesla P4 VM, and optionally on the desktop as a spare.
+# Run on each GPU machine.
 #   docker compose up -d --build
 # For a GPU, add one of the compose.gpu*.yaml files (see README.md).
 services:
   voice:
     build:
       context: .
-      target: node
     image: glados-voice
     restart: unless-stopped
     ports:

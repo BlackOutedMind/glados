@@ -1,6 +1,6 @@
 # HTTPS for Open WebUI
 
-Browsers only allow the microphone on HTTPS pages, so Call Mode needs this. Caddy runs on the management server, in front of Open WebUI. It gets a normal certificate for a name under your domain, so there's nothing to install on your devices.
+Browsers only allow the microphone on HTTPS pages, so Call Mode needs one. If you already reach Open WebUI over HTTPS some other way, such as a tunnel, Call Mode works there and you can skip this. Caddy runs on the management server, in front of Open WebUI. It gets a normal certificate for a name under your domain, so there's nothing to install on your devices.
 
 **She stays on your home network.** The name points at a private address that can't be reached from the internet, and no router port is opened. Caddy proves the domain is yours by making a temporary DNS record at Cloudflare. Your current `http://` address keeps working.
 
@@ -21,7 +21,7 @@ The examples use `glados.example.com`. Use your own domain instead.
    ```bash
    SITE_NAME=glados.example.com
    CLOUDFLARE_API_TOKEN=<token>
-   OPENWEBUI_ADDRESS=192.168.1.110:<port Open WebUI uses now>
+   OPENWEBUI_ADDRESS=192.168.1.140:6700
    ```
 
    ```bash
@@ -30,9 +30,9 @@ The examples use `glados.example.com`. Use your own domain instead.
    docker compose logs -f     # wait for "certificate obtained successfully"
    ```
 
-   If something already uses port 443, add `HTTPS_PORT=8443` to `.env` and put `:8443` after the address below.
+   It listens on port 8443, because 443 is taken on that server. `HTTPS_PORT` in `.env` changes it.
 
-4. Open `https://glados.example.com` at home, sign in, open a GLaDOS chat and press the voice mode button.
+4. Open `https://glados.example.com:8443` at home, sign in, open a GLaDOS chat and press the voice mode button.
 
 Caddy renews the certificate by itself, so keep the token valid.
 
@@ -40,7 +40,7 @@ Caddy renews the certificate by itself, so keep the token valid.
 
 - **The name doesn't resolve at home:** some routers block public names that point at private addresses ("DNS rebind protection"). Allow the domain there, or add the name to your home DNS server.
 - **No certificate:** the log says why. "Invalid request headers" or an authentication error means the token is wrong or lacks a permission.
-- **Opening `https://192.168.1.110` fails:** the certificate is for the name only.
+- **Opening `https://192.168.1.110:8443` fails:** the certificate is for the name only.
 
 ## Good to know
 

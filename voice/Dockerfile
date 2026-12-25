@@ -1,14 +1,4 @@
-# Two images: "node" (speech and speech-to-text, on a GPU host) and "bridge" (HTTP, on the management server).
-
-FROM python:3.12-slim AS bridge
-WORKDIR /app
-COPY requirements-bridge.txt .
-RUN pip install --no-cache-dir -r requirements-bridge.txt
-COPY bridge.py .
-USER nobody
-CMD ["python", "bridge.py"]
-
-FROM python:3.12-slim AS node
+FROM python:3.12-slim
 WORKDIR /app
 # cpu, cu126 (Tesla P4; later builds dropped Pascal) or cu129 (RTX 50xx; needs 12.8 or newer).
 # 2.13.0 is the last torch built for both, and both bring the CUDA 12 libraries Whisper needs.

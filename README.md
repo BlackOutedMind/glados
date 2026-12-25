@@ -1,0 +1,46 @@
+# GLaDOS
+
+A sarcastic assistant for a homelab: chat, voice, a Discord bot, music, a todo list and Home Assistant, all on your own machines.
+
+| Folder | Runs on | Does |
+| --- | --- | --- |
+| [`orchestrator/`](orchestrator/README.md) | management server | One address for chat and speech. Picks a machine that is free |
+| [`node/`](node/README.md) | each GPU machine | Ollama, and a small service that says whether the machine is free |
+| [`voice/`](voice/README.md) | each GPU machine | Her speech and her hearing |
+| [`openwebui/`](openwebui/README.md) | management script | Her personality, tools and speech settings for Open WebUI |
+| [`bot/`](bot/README.md) | management server | Discord: talk, calls, game nights, memes |
+| [`music/`](music/README.md) | Tesla P4 VM | Music from the library, Spotify and the radio |
+| [`todo/`](todo/README.md) | Tesla P4 VM | The todo list |
+| [`homeassistant/`](homeassistant/README.md) | Home Assistant | Voice assistant and music scripts |
+| [`caddy/`](caddy/README.md) | management server | HTTPS at home, for the microphone |
+| [`hosts/desktop/`](hosts/desktop) | desktop | Notices when you use the desktop, so she leaves its GPU alone |
+| [`persona/`](persona) | | Her prompts |
+
+[`config/hosts.yaml`](config/hosts.yaml) lists the machines, addresses and ports.
+
+## How the work is split
+
+Chat goes to the Tesla P4 first and speech to the desktop first, so with both free each does one. While the desktop is in use, the P4 does everything, with speech on its CPU. If the P4 is off, the desktop does everything.
+
+## Install order
+
+1. `node/` and `voice/` on the Tesla P4 VM, then on the desktop
+2. `orchestrator/` on the management server, then check it with `orchestrator/benchmark.py`
+3. `todo/` and `music/` on the Tesla P4 VM
+4. `openwebui/apply.py`
+5. `bot/`, `homeassistant/` and, if you want it, `caddy/`
+
+## Security
+
+The orchestrator, node and voice ports have no login. Anyone on your network can talk to her, but not change or delete models. Keep these ports off the internet. The todo list and the music need a token.
+
+Settings and secrets go in `.env` files, which git ignores.
+
+## Tests
+
+```bash
+pip install -r orchestrator/requirements.txt -r music/requirements.txt -r bot/requirements.txt
+python3 -m unittest discover tests
+```
+
+Python 3.13. Tests whose packages are missing are skipped.

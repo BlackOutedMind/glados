@@ -313,6 +313,12 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(got, calls)
                 self.assertEqual("".join(p["message"]["content"] for p in pieces), "" if calls else text)
 
+    def test_prefix_left_out(self):
+        names = ["script__stop", "intent__turn_on", "a__same", "b__same"]
+        self.assertEqual(toolcalls.parse("stop()", names), [("script__stop", {})])
+        self.assertEqual(toolcalls.parse("intent__turn_on{name: Lamp}", names), [("intent__turn_on", {"name": "Lamp"})])
+        self.assertEqual(toolcalls.parse("same()", names), [])
+
     async def test_ordinary_text_is_not_held_back(self):
         for text in ("Oh. It's you.", "Adding it", "`code` first"):
             self.assertFalse(toolcalls.undecided(text, self.NAMES), text)

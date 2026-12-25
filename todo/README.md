@@ -19,10 +19,10 @@ You can edit the file by hand at any time. Headings (`## Home`) are categories, 
 2. Give her the tools, using the token from `.env`:
 
    ```bash
-   TODO_TOKEN=<token> OPENWEBUI_URL=http://192.168.1.110:<port> OPENWEBUI_API_KEY=<key> python3 openwebui/apply.py
+   TODO_TOKEN=<token> OPENWEBUI_URL=http://192.168.1.140:6700 OPENWEBUI_API_KEY=<key> python3 openwebui/apply.py
    ```
 
-   Set `TODO_TOKEN` every time you run `apply.py`; without it, the todo list is switched off again.
+   Set `TODO_TOKEN` every time you run `apply.py`, and `MUSIC_TOKEN` if you use the music; a tool without its token is switched off again.
 
 3. In a GLaDOS chat: "Add laundry to my todo list, under home."
 
@@ -31,6 +31,6 @@ If the Tesla P4 is off, the list is unavailable and she says so.
 ## Good to know
 
 - Only Open WebUI admins can use the list until you give others access to the "GLaDOS todo list" connection in the admin settings.
-- Open WebUI offers the tools only in its own chats, Call Mode included. A program that calls its API, such as a Discord bot, has to send the tool id `server:glados-todo` and run the calls itself. Without that she may claim to have changed the list, so don't point one at her while the list is on.
-- In 39 test messages per run, Gemma got about one wrong: she wrote the call out as text (`add_todo{...}`) and nothing was saved. If you see that, ask again. At temperature 1.0 it was half of them, so keep `temperature` low in `openwebui/chat.toml`.
+- Open WebUI offers the tools only in its own chats, Call Mode included. The Discord bot and Home Assistant don't have the todo list.
+- Gemma sometimes writes the call out as text (`add_todo{...}`) and claims it's done. The orchestrator turns that into a real call, so connect Open WebUI through it. Keep `temperature` low in `openwebui/chat.toml` too: at 1.0 she skipped half the calls.
 - Settings in `.env`: `TODO_DIR`, `TODO_PORT` (8771), `TODO_UID` and `TODO_GID`. If you change the port, change `url` in `openwebui/chat.toml` too.

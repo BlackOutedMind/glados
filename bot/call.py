@@ -83,7 +83,7 @@ class Call:
         self.wake = wake_pattern(s.wake_words)
         self.follow_up_until = 0.0
         self.answering = False
-        self.alone_since = None
+        self.alone_since = self.lost_since = None
         self.task = None
 
     @property
@@ -95,11 +95,12 @@ class Call:
         return self.client is not None and self.client.is_connected()
 
     async def join(self, channel):
-        if self.client:
+        if self.connected:
             await self.client.move_to(channel)
         else:
             self.client = await channel.connect(cls=HearingClient, timeout=30)
-            self.task = asyncio.create_task(self._watch())
+            if self.task is None:
+                self.task = asyncio.create_task(self._watch())
         self.listen(self.bot.listening)
 
     def listen(self, on):
@@ -149,7 +150,7 @@ class Call:
             self.utterances.add(user, pcm, time.monotonic())
 
     async def _watch(self):
-        while True:
+        while self.bot.calls.get(self.guild.id) is self:
             await asyncio.sleep(0.1)
             try:
                 if not await self._still_wanted():
@@ -164,6 +165,11 @@ class Call:
 
     async def _still_wanted(self):
         now = time.monotonic()
+        # Someone may have disconnected her, or the connection is gone for good.
+        self.lost_since = None if self.connected else self.lost_since or now
+        if self.lost_since and now - self.lost_since > 30:
+            await self.leave()
+            return False
         if any(not m.bot for m in self.channel.members):
             self.alone_since = None
         elif self.alone_since is None:
@@ -202,7 +208,7 @@ class Call:
         self.answering = True
         try:
             await self.bot.answer_call(self, member, text)
-            while self.mixer.speaking:
+            while self.mixer.speaking and self.connected:
                 await asyncio.sleep(0.1)
         finally:
             self.answering = False

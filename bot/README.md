@@ -1,0 +1,62 @@
+# Discord bot
+
+She answers when mentioned, replied to, or called with `!glados`. She joins calls and answers when she hears her name, plays music and memes, and organises game nights. `!help` lists the commands; most have a Portuguese name too.
+
+## Install
+
+Needs a Discord application with the **Message Content** intent switched on. An existing one can be reused. Stop its old bot first: two at once would both answer.
+
+1. In this folder on the management server, create `.env` with at least:
+
+   ```bash
+   DISCORD_TOKEN=<token>
+   GUILD_ID=<your server's id>
+   MUSIC_URL=http://192.168.1.140:8780
+   MUSIC_TOKEN=<from music/.env>
+   ```
+
+2. To keep polls and settings from an earlier version, copy its `state.json` (and `memes.json` and `memes/`, if any) into `data/`. Then:
+
+   ```bash
+   mkdir -p data && chmod 600 .env
+   docker compose up -d --build
+   docker compose logs -f      # wait for "Signed in"
+   ```
+
+3. `!status` in Discord, and `!setup` for the weekly poll. `!invite` gives a link for other servers.
+
+If your user id isn't 1000, set `BOT_UID` and `BOT_GID`.
+
+## Good to know
+
+- **She acts with the rights of whoever asks.** No one can make her create an event, or read or write in a channel, that they couldn't themselves. She never pings anyone.
+- **Calls:** her voice only knows English, so she answers in English there. Hearing is set to Portuguese; change `STT_LANGUAGE`, or use `auto`, which is slower. What she hears and says is also posted in the channel she was called from: `VOICE_POST_TRANSCRIPTS=0` stops that.
+- **Encrypted calls:** Discord encrypts every call end to end, and discord.py can't receive sound. `hearing.py` does that itself. `davey` stays at 0.1.7: discord.py 2.7.1 doesn't work properly with 0.2. If she can't decrypt a call for a while, she leaves and rejoins.
+- **Links** for `!learn` must be from YouTube, and downloads never fetch other addresses, so nobody can point her at your home network.
+
+## Settings
+
+All optional.
+
+| Variable | Default | |
+| --- | --- | --- |
+| `ORCHESTRATOR_URL` | `http://192.168.1.110:11434` | |
+| `BOT_NAME`, `BOT_AVATAR`, `BOT_RESET_NICKNAMES` | | Name, picture file, `1` to drop per-server nicknames |
+| `BOT_TIMEZONE`, `BOT_TIMEZONE_LABEL` | `America/Sao_Paulo`, `Brasília time` | |
+| `GLADOS_PROMPT_FILE` | `persona.md` | Her prompt on Discord |
+| `GLADOS_HISTORY`, `GLADOS_TIMEOUT`, `GLADOS_THINK` | `12`, `180`, `0` | Messages remembered per channel, seconds, reasoning |
+| `BARE_HOURS_PM` | `1` | "às 9" means 21:00 |
+| `STT_LANGUAGE`, `TTS_VOICE` | `pt`, `glados` | |
+| `VOICE_LISTEN`, `VOICE_SPEAK_TEXT_REPLIES` | `1`, `1` | |
+| `VOICE_WAKE_WORDS` | | More ways her name is misheard, comma-separated |
+| `VOICE_RULES` | in `bot.py` | Extra prompt for calls |
+| `VOICE_FOLLOW_UP_SECONDS` | `0` | Answer without her name for this long after she spoke |
+| `VOICE_SILENCE_SECONDS`, `VOICE_MIN_SPEECH_SECONDS`, `VOICE_MAX_UTTERANCE_SECONDS` | `0.9`, `0.5`, `20` | |
+| `VOICE_RMS_THRESHOLD` | `150` | Quieter than this is silence |
+| `VOICE_IDLE_LEAVE_SECONDS` | `60` | |
+| `MUSIC_VOLUME`, `MUSIC_DUCK`, `MUSIC_MAX_MINUTES` | `0.5`, `0.3`, `20` | The last one only without the music service |
+| `MEME_PERMISSION` | `everyone` | Or `manage_messages`, for `!meme` |
+| `MEME_MAX_SECONDS`, `MEME_MAX_COUNT`, `MEME_COOLDOWN_SECONDS` | `30`, `200`, `60` | |
+| `BRAT_FONT`, `BRAT_BLUR`, `BRAT_SOFTNESS` | | |
+| `REACTOR_URL`, `REACTOR_TOKEN`, `MINECRAFT_GUILDS` | | The Minecraft service, and the server ids it's linked to |
+| `MINECRAFT_LANGUAGE`, `MINECRAFT_BATCH_SECONDS` | `Brazilian Portuguese`, `5` | |

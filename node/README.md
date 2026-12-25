@@ -1,0 +1,47 @@
+# Node
+
+Runs on each GPU machine: Ollama, and a small service in front of it on port 8766. The service refuses work and frees the GPU while the machine is in use, and keeps the shared model downloaded and loaded. Ollama itself isn't reachable from the network.
+
+## Install
+
+In this folder:
+
+1. Create `.env`:
+
+   ```bash
+   NODE_NAME=tesla            # or desktop, as in the orchestrator's NODES
+   OLLAMA_DIR=/path/to/ollama # only if you already have a folder with models in it
+   ```
+
+2. Start it:
+
+   ```bash
+   docker compose up -d --build                                             # Tesla P4
+   docker compose -f compose.yaml -f compose.gpu-cdi.yaml up -d --build     # NixOS desktop
+   ```
+
+   NixOS needs `hardware.nvidia-container-toolkit.enable = true;`.
+
+3. The shared model downloads by itself, about 6 GB. Add the coding model:
+
+   ```bash
+   docker compose exec ollama ollama pull hf.co/IFM/K2-Horizon-7B-GGUF:Q4_K_M
+   docker compose exec ollama ollama cp hf.co/IFM/K2-Horizon-7B-GGUF:Q4_K_M k2-horizon:7b
+   ```
+
+`curl -s http://localhost:8766/node/status` shows the model, and why the machine is busy if it is. Before the orchestrator runs, `orchestrator_error` is expected.
+
+On the desktop, `hosts/desktop/ai-node-busy.nix` writes the file that says it is in use, and opens the ports.
+
+## Settings
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `NODE_NAME` | required | Its name in the orchestrator's `NODES` |
+| `OLLAMA_DIR` | a new volume | Where the models are |
+| `OLLAMA_VERSION` | `0.40.25` | |
+| `ORCHESTRATOR_URL` | `http://192.168.1.110:11434` | Where it learns the shared model |
+| `LLM_NUM_CTX` | `8192` | Same as the orchestrator's |
+| `OLLAMA_KEEP_ALIVE` | `30m` | How long an unused model stays loaded |
+| `WARMUP` | `1` | Load the model as soon as the machine is free |
+| `AI_NODE_DIR` | `/var/lib/ai-node` | Folder of the busy file |

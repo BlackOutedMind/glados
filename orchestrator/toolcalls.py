@@ -39,8 +39,19 @@ def _arguments(text, strings):
         return None
 
 
+def _known(names):
+    """Every way she may write a tool's name. Home Assistant's are like script__play, and she drops the prefix."""
+    short = [n.rpartition("__")[2] for n in names]
+    return {**{s: n for s, n in zip(short, names) if short.count(s) == 1}, **{n: n for n in names}}
+
+
+def _pattern(known):
+    return "|".join(map(re.escape, sorted(known, key=len, reverse=True)))
+
+
 def parse(content, names):
     """[(name, arguments)] for the calls the text begins with."""
+    known = _known(names)
     start = WRAPPING.match(content).end()
     if content[start:start + 1] == "{":
         try:
@@ -48,9 +59,9 @@ def parse(content, names):
         except ValueError:
             return []
         arguments = found.get("arguments", found.get("parameters")) or {}
-        return [(found["name"], arguments)] if found.get("name") in names and isinstance(arguments, dict) else []
+        return [(known[found["name"]], arguments)] if found.get("name") in known and isinstance(arguments, dict) else []
     text, strings = _hide_strings(content[start:])
-    calls, call = [], re.compile(rf"[\s`,;]*({'|'.join(map(re.escape, names))})\s*([({{])")
+    calls, call = [], re.compile(rf"[\s`,;]*({_pattern(known)})\s*([({{])")
     while match := call.match(text):
         depth, end = 0, match.end() - 1
         for end in range(match.end() - 1, len(text)):
@@ -65,19 +76,19 @@ def parse(content, names):
         arguments = _arguments(inside, strings)
         if arguments is None:
             break
-        calls.append((match[1], arguments))
+        calls.append((known[match[1]], arguments))
         text = text[end + 1:]
     return calls
 
 
 def undecided(content, names):
     """Whether this beginning of an answer could still turn out to be a written call."""
-    rest = content[WRAPPING.match(content).end():]
+    known, rest = _known(names), content[WRAPPING.match(content).end():]
     if not rest:
         return len(content) < LONGEST_WRAPPING
-    if rest[0] == "{" or re.match(rf"(?:{'|'.join(map(re.escape, names))})\s*(?:$|[({{])", rest):
+    if rest[0] == "{" or re.match(rf"(?:{_pattern(known)})\s*(?:$|[({{])", rest):
         return True
-    return len(rest) < LONGEST_WRAPPING and any(o.startswith(rest) for o in [*names, "<tool_code>", "<|tool_call>", "tool_code", "call:"])
+    return len(rest) < LONGEST_WRAPPING and any(o.startswith(rest) for o in [*known, "<tool_code>", "<|tool_call>", "tool_code", "call:"])
 
 
 def as_message(calls):

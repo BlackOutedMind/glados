@@ -135,6 +135,8 @@ class Music:
             await self.home.play_url(self.link(self.library.path(track)))
             return {"action": "play", "title": label(track), "from": "library",
                     "message": f"Playing {label(track)} from the library on the receiver."}
+        if track and not self.spotify.configured:
+            raise PlayerError(f"{label(track)} is in the library, but the receiver isn't set up yet.")
         if query or device:
             return await self.on_spotify(query, device)
         return await self.something()

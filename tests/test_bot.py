@@ -3,6 +3,7 @@
 Needs bot/requirements.txt installed and is skipped without it. Nothing here contacts Discord.
 """
 
+import asyncio
 import datetime
 import io
 import json
@@ -23,6 +24,7 @@ try:
     import bot
     import brain
     import brat
+    import call
     import memes
     import minecraft
     import polls
@@ -230,6 +232,52 @@ class Permissions(unittest.IsolatedAsyncioTestCase):
 
     async def test_minecraft_is_only_offered_to_linked_servers(self):
         self.assertFalse(self.bot.has_minecraft(Fake(id=1)))
+
+
+class CallTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.answered, self.says = [], "GLaDOS, que horas são?"
+        ana = Fake(id=7, bot=False, display_name="Ana")
+        self.guild = Fake(id=1, get_member={7: ana}.get)
+
+        async def hear(data):
+            return self.says
+
+        async def answer_call(c, member, text):
+            self.answered.append((member.display_name, text))
+
+        self.bot = Fake(settings=bot.Settings({"VOICE_IDLE_LEAVE_SECONDS": "0.2"}), calls={}, listening=True,
+                        speech=Fake(hear=hear), memes=lambda _: Fake(triggered=lambda text: None), answer_call=answer_call)
+        self.call = self.bot.calls[1] = call.Call(self.bot, self.guild, None)
+        self.people = [ana]
+        self.client = Fake(channel=Fake(members=self.people), is_connected=lambda: True, is_deaf=False, is_playing=lambda: False,
+                           listen=lambda f: None, stop_listening=lambda: None, disconnect=mock.AsyncMock())
+
+        async def connect(**_):
+            return self.client
+
+        self.client.channel.connect = connect
+        await self.call.join(self.client.channel)
+
+    async def speak(self):
+        self.call.utterances.talking[7] = [bytearray(32000), 0]   # a second of sound, long finished
+        await asyncio.sleep(0.25)
+
+    async def test_answers_only_to_her_name(self):
+        await self.speak()
+        self.says = "Gelados, toca uma música"   # what speech-to-text makes of her name
+        await self.speak()
+        self.says = "Que horas são?"
+        await self.speak()
+        self.assertEqual([text for _, text in self.answered], ["GLaDOS, que horas são?", "Gelados, toca uma música"])
+        await self.call.leave()
+
+    async def test_leaves_when_alone(self):
+        self.people.clear()
+        await asyncio.sleep(0.6)
+        self.assertEqual(self.bot.calls, {})
+        self.client.disconnect.assert_awaited_once()
+        self.assertTrue(self.call.task.done())
 
 
 class MemeTest(unittest.TestCase):
