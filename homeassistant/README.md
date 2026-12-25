@@ -18,6 +18,8 @@ Her personality comes with the model. `prompt.md` only says what she can do here
 2. Copy the `wakeword` folder to the phone. In Ava's settings, choose it under **Custom wake words** and pick **Hey GLaDOS**. Then start the service.
 3. Under Settings > Devices & services, add the discovered **ESPHome** device, or the phone's address with port 6053, and choose her assistant for it.
 
+With two phones, `packages/glados_ears.yaml` keeps the second one muted and unmutes it after the first has been offline for 30 seconds. Check the entity ids in it, copy it to `packages`, and restart Home Assistant. Without it, both phones may answer you.
+
 The wake word is by [Tater Totterson](https://github.com/TaterTotterson/Tater-Wake-Words) (MIT). With computer-made voices it woke for 99% of clear phrases, 95% of distant ones and 86% of noisy ones, and by mistake 5 times in 5.4 hours of recorded speech. For fewer mistakes, raise `probability_cutoff` in the `.json` to `0.98`. "Hey Carlos" also wakes her. Ava's port has no password, so use it only at home.
 
 ## Todo list

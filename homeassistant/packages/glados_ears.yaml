@@ -1,0 +1,27 @@
+# "Hey GLaDOS" on two phones with the Ava app: the OnePlus listens, the Pixel only while the OnePlus is gone.
+# With other phones, change the entity ids. Muting the OnePlus on purpose doesn't wake the Pixel.
+automation:
+  - id: glados_fallback_ears
+    alias: GLaDOS listens on the Pixel when the OnePlus is offline
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: assist_satellite.oneplus_assist_satellite
+        to: unavailable
+        for: "00:00:30"   # a short Wi-Fi drop doesn't count
+      - trigger: state   # either phone is back; the Pixel may have missed a change
+        entity_id:
+          - assist_satellite.oneplus_assist_satellite
+          - assist_satellite.android_voice_assistant_assist_satellite
+        from: unavailable
+      - trigger: homeassistant
+        event: start
+    actions:
+      - delay: "00:00:10"   # after a start, both phones need a moment to connect
+      - wait_template: "{{ has_value('switch.android_voice_assistant_mute_microphone') }}"
+        timeout: "00:01:00"
+        continue_on_timeout: false
+      - action: >
+          switch.turn_{{ 'on' if has_value('assist_satellite.oneplus_assist_satellite') else 'off' }}
+        target:
+          entity_id: switch.android_voice_assistant_mute_microphone
