@@ -16,6 +16,7 @@ log = logging.getLogger("glados-orchestrator")
 STRING = re.compile(r'<\|"\|>(.*?)<\|"\|>|"((?:[^"\\]|\\.)*)"|\'((?:[^\'\\]|\\.)*)\'', re.DOTALL)
 WRAPPING = re.compile(r"^(?:[\s`*]|<\|?tool_(?:code|call)\|?>|tool_code\b|json\b|call:|print\()*")
 LONGEST_WRAPPING = 40
+NOT_A_KIND = {"intent", "script", "homeassistant", "llm", "assist_satellite"}   # first halves of Home Assistant's tool names that aren't kinds of devices
 AFTER_CALL = re.compile(r"^(?:[\s`;,.:)*]|</?\|?tool_(?:code|call)\|?>)+")
 NOT_DONE = "I named a tool and did not use it, so nothing has changed. Ask me again."
 
@@ -74,11 +75,22 @@ def _known(names):
         if s.startswith("glados_"):
             invented = "Hass" + "".join(part.capitalize() for part in s.split("_")[1:])
             known = {invented: n, "intent__" + invented: n, **known}
+    # She also mixes up the first half, as in light__HassTurnOff.
+    halves = {n.rpartition("__")[0] for n in names} - {""}
+    known = {**{f"{half}__{s}": n for s, n in known.items() if "__" not in s for half in halves}, **known}
     return {**known, **{n: n for n in names}}
 
 
 def _pattern(known):
     return "|".join(map(re.escape, sorted(known, key=len, reverse=True)))
+
+
+def _call(written, known, arguments, parameters):
+    """The call she meant. light__HassTurnOff{area: "Office"} says that it's about lights, and only there: without that the TV goes off too."""
+    name, half = known[written], written.rpartition("__")[0]
+    if half and half != name.rpartition("__")[0] and half not in NOT_A_KIND and "domain" in ((parameters or {}).get(name) or {}):
+        arguments = {**arguments, "domain": arguments.get("domain") or [half]}
+    return name, arguments
 
 
 def parse(content, names):
@@ -98,11 +110,11 @@ def _read(content, names, parameters=None):
         arguments = found.get("arguments", found.get("parameters")) or {}
         if found.get("name") not in known or not isinstance(arguments, dict):
             return [], content
-        return [(known[found["name"]], arguments)], AFTER_CALL.sub("", content[end:])
+        return [_call(found["name"], known, arguments, parameters)], AFTER_CALL.sub("", content[end:])
     if match := re.match(rf"({_pattern(known)})(?:[.:,][ \t]*\n?|[ \t]+|[ \t]*\n)[ \t]*([^\n]+)", content[start:]):
         arguments = _loose(match[2], (parameters or {}).get(known[match[1]]))
         if arguments:
-            return [(known[match[1]], arguments)], AFTER_CALL.sub("", content[start + match.end():])
+            return [_call(match[1], known, arguments, parameters)], AFTER_CALL.sub("", content[start + match.end():])
     text, strings = _hide_strings(content[start:])
     quoted = [m[0] for m in STRING.finditer(content[start:])]
     calls, call = [], re.compile(rf"[\s`,;]*({_pattern(known)})\s*([({{])")
@@ -120,7 +132,7 @@ def _read(content, names, parameters=None):
         arguments = _arguments(inside, strings)
         if arguments is None:
             break
-        calls.append((known[match[1]], arguments))
+        calls.append(_call(match[1], known, arguments, parameters))
         text = text[end + 1:]
     if not calls:
         return [], content
@@ -133,16 +145,21 @@ def _bare(content, names):
     known = {k: v for k, v in _known(names).items() if re.search(r"_|[a-z][A-Z]", k)}
     if not known:
         return None, content
-    match = re.match(rf"({_pattern(known)})[`*]*(?:\s*[.:;,!\n]|\s+(?=[A-Z])|\s*$)", content[WRAPPING.match(content).end():])
+    # She also adds to a name, as in intent__HassTurnOffAll.
+    match = re.match(rf"({_pattern(known)})(?:[A-Z][A-Za-z]*)?[`*]*(?:\s*[.:;,!\n]|\s+(?=[A-Z])|\s*$)", content[WRAPPING.match(content).end():])
     if not match:
         return None, content
     return known[match[1]], AFTER_CALL.sub("", content[WRAPPING.match(content).end() + match.end():])
 
 
 class Offer:
-    """What a request offers and what was already called since the person last spoke."""
+    """What a request offers and what was already called since the person last spoke.
 
-    def __init__(self, body):
+    `ask` is an async function that takes a tool's name and gets its arguments out of her, or None.
+    """
+
+    def __init__(self, body, ask=None):
+        self.ask = ask
         tools = [t["function"] for t in body.get("tools") or []
                  if isinstance(t, dict) and isinstance(t.get("function"), dict) and t["function"].get("name")]
         self.names = [t["name"] for t in tools]
@@ -158,23 +175,34 @@ class Offer:
                 self.made.append((function.get("name"), function.get("arguments") or {}))
         self.made_names = {name for name, _ in self.made}
 
-    def settle(self, content):
+    async def settle(self, content):
         """(calls to make, text to show) for a whole answer without real calls."""
+        calls, text, unclear = self._settle(content)
+        if not unclear:
+            return calls, text
+        arguments = await self.ask(unclear) if self.ask else None
+        if not arguments:
+            log.warning("Can't read this written call: %r", content[:200])
+            return [], NOT_DONE
+        log.info("Asked again after %r: %s %s", content[:80], unclear, arguments)
+        return self._each(unclear, arguments), ""
+
+    def _settle(self, content):
+        """The same, and the name of a tool that she wrote without saying what for."""
         calls, rest = _read(content, self.names, self.types)
-        calls = [(name, self._fit(name, arguments)) for name, arguments in calls]
+        calls = [each for name, arguments in calls for each in self._each(name, arguments)]
         if calls:
             new = [c for c in calls if c not in self.made and (c[1] or c[0] not in self.made_names)]
-            return (new, "") if new else ([], rest)
+            return (new, "", None) if new else ([], rest, None)
         name, rest = _bare(content, self.names)
         if not name:
-            return [], content
+            return [], content, None
         if name in self.made_names:
-            return [], rest
+            return [], rest, None
         # Without arguments there's no telling what she meant, unless the tool takes none.
         if name in self.plain:
-            return [(name, {})], ""
-        log.warning("Can't read this written call: %r", content[:200])
-        return [], NOT_DONE
+            return [(name, {})], "", None
+        return [], NOT_DONE, name
 
     def _fit(self, name, arguments):
         """She sometimes sends ["Kitchen light"] where a text is wanted, or a text where a list is. Callers refuse both."""
@@ -187,7 +215,21 @@ class Offer:
                 fitted[key] = value[0]
             elif wanted == "array" and isinstance(value, str) and value:
                 fitted[key] = [value]
+        if fitted.get("domain") == ["light"]:   # lights have no device class, so with one nothing would match
+            fitted.pop("device_class", None)
+        # No area is called "all". For the whole house, Home Assistant wants it as the name.
+        if str(fitted.get("area")).lower() == "all" and not fitted.get("name") and "name" in self.types.get(name, {}):
+            del fitted["area"]
+            fitted["name"] = "all"
         return fitted
+
+    def _each(self, name, arguments):
+        """One call for each device when she lists several in one."""
+        arguments = self._fit(name, arguments)
+        several = arguments.get("name") if isinstance(arguments, dict) else None
+        if isinstance(several, list) and several and self.types.get(name, {}).get("name") == "string":
+            return [(name, {**arguments, "name": one}) for one in several]
+        return [(name, arguments)]
 
     def repair(self, answer):
         """The answer with the arguments of its real calls in the shape the tools ask for."""
@@ -197,7 +239,8 @@ class Offer:
         calls = []
         for call in message["tool_calls"]:
             function = call.get("function") or {}
-            calls.append({**call, "function": {**function, "arguments": self._fit(function.get("name"), function.get("arguments"))}})
+            for _, arguments in self._each(function.get("name"), function.get("arguments")):
+                calls.append({**call, "function": {**function, "arguments": arguments}})
         return {**answer, "message": {**message, "tool_calls": calls}}
 
     def begins_with_call(self, content):
@@ -221,14 +264,14 @@ def as_message(calls, text=""):
     return message
 
 
-def fix_whole(answer, offer):
+async def fix_whole(answer, offer):
     """The same for an answer that came in one piece."""
     answer = offer.repair(answer)
     message = answer.get("message") or {}
     content = message.get("content") or ""
     if message.get("tool_calls"):   # a written copy beside the real call
         return {**answer, "message": {**message, "content": ""}} if offer.begins_with_call(content) else answer
-    calls, text = offer.settle(content)
+    calls, text = await offer.settle(content)
     return {**answer, "message": {**message, **as_message(calls, text)}} if calls or text != content else answer
 
 
@@ -259,7 +302,7 @@ async def fix_stream(lines, offer):
             deciding = False
         elif piece.get("done"):
             deciding = False
-            calls, shown = offer.settle(text)
+            calls, shown = await offer.settle(text)
             if calls or shown != text:
                 held = [_line(json.loads(h), content="") for h in held]
                 held.append(_line({**piece, "message": {}, "done": False}, **as_message(calls, shown)))

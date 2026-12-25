@@ -184,7 +184,7 @@ class Speech(unittest.IsolatedAsyncioTestCase):
 
 class FakeOllama:
     def __init__(self, models):
-        self.models, self.requests, self.loaded = list(models), [], []
+        self.models, self.requests, self.loaded, self.answers = list(models), [], [], []
         self.keep_alive, self.expires = None, "2020-01-01T00:00:00.123456789Z"
 
     async def start(self, case):
@@ -211,7 +211,8 @@ class FakeOllama:
 
         async def chat(request):
             self.requests.append(await request.json())
-            return web.json_response({"message": {"role": "assistant", "content": "Oh. It's you."}})
+            content = self.answers.pop(0) if self.answers else "Oh. It's you."
+            return web.json_response({"message": {"role": "assistant", "content": content}})
 
         app.router.add_get("/api/tags", tags)
         app.router.add_get("/api/ps", ps)
@@ -274,7 +275,7 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((r.status, r.headers["X-AI-Node"]), (200, "tesla"))
         sent = self.ollama.requests[-1]
         self.assertEqual(sent["model"], "gemma4:e4b-it-qat")
-        self.assertEqual(sent["options"]["num_ctx"], 8192)
+        self.assertEqual(sent["options"]["num_ctx"], 12288)
         self.assertNotIn("keep_alive", sent)
         self.assertIs(sent["think"], False)
         self.assertEqual([m["role"] for m in sent["messages"]], ["system", "user"])
@@ -284,6 +285,43 @@ class Chat(unittest.IsolatedAsyncioTestCase):
 
         await self.client.post("/api/chat", json={"model": "gemma4:e4b-it-qat", "messages": hello})
         self.assertEqual(self.ollama.requests[-1]["messages"], hello)
+
+    async def test_asks_her_for_the_arguments(self):
+        tool = {"type": "function", "function": {"name": "intent__HassTurnOff", "parameters": {"type": "object", "properties": {
+            "name": {"type": "string"}, "device_class": {"type": "array"}}}}}
+        self.ollama.answers = ["intent__HassTurnOff.\nThe lamp is off.", '{"name": "Lamp"}']
+        body = {"model": "glados", "stream": False, "tools": [tool], "messages": [{"role": "user", "content": "Lamp off"}]}
+        message = (await (await self.client.post("/api/chat", json=body)).json())["message"]
+        self.assertEqual(message["tool_calls"][0]["function"], {"index": 0, "name": "intent__HassTurnOff", "arguments": {"name": "Lamp"}})
+        self.assertEqual(message["content"], "")
+        first, second = self.ollama.requests[-2:]
+        self.assertEqual(second["messages"][:2], first["messages"])
+        self.assertEqual(list(second["format"]["properties"]), ["name"])
+        self.assertNotIn("format", first)
+
+        for nonsense in ("{", "[]", "{}"):
+            self.ollama.answers = ["intent__HassTurnOff.\nThe lamp is off.", nonsense]
+            message = (await (await self.client.post("/api/chat", json=body)).json())["message"]
+            self.assertEqual((message["content"], message.get("tool_calls")), (toolcalls.NOT_DONE, None))
+
+    async def test_forgets_the_oldest_turns(self):
+        long = [{"role": "system", "content": "House."}]
+        for i in range(30):
+            long += [{"role": "user", "content": f"{i} " + "x" * 1500}, {"role": "assistant", "content": f"answer {i}"}]
+        long.append({"role": "user", "content": "Good night."})
+        for model, num_ctx in {"glados": 12288, "k2-horizon:7b": 8192}.items():
+            await self.client.post("/api/chat", json={"model": model, "messages": long})
+            sent = self.ollama.requests[-1]
+            self.assertEqual(sent["options"]["num_ctx"], num_ctx)
+            kept = sent["messages"]
+            self.assertEqual([m["role"] for m in kept[:3]], ["system", "user", "assistant"])
+            self.assertEqual(kept[1:], long[-len(kept) + 1:])
+            letters = sum(len(m["content"]) for m in kept)
+            self.assertTrue(0.8 < letters / orchestrator.LETTERS_PER_TOKEN / (num_ctx - orchestrator.ROOM_TO_ANSWER) <= 1, letters)
+        # What was said last stays, however long, with the calls made since.
+        last = [{"role": "user", "content": "x" * 99999}, toolcalls.as_message([("a", {})]), {"role": "tool", "content": "ok"}]
+        self.assertEqual(orchestrator.forget(long + last, [], 8192), long[:1] + last)
+        self.assertEqual(orchestrator.forget(long[:3], None, 8192), long[:3])
 
     async def test_models(self):
         for asked, used in {"something-else": "gemma4:e4b-it-qat", "k2-horizon:7b": "k2-horizon:7b"}.items():
@@ -433,7 +471,7 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
                                  [{"index": 0, "name": name, "arguments": {"input": "TV"}}])
                 self.assertEqual("".join(p["message"]["content"] for p in pieces), "")
         # Without the input there is nothing to do, but her claim that it's done mustn't stand.
-        self.assertEqual(offer.settle("intent__HassSwitchReceiver.\nIt is on TV."), ([], toolcalls.NOT_DONE))
+        self.assertEqual(await offer.settle("intent__HassSwitchReceiver.\nIt is on TV."), ([], toolcalls.NOT_DONE))
 
     async def test_bare_names_and_repeats(self):
         off, stop, add = "intent__HassTurnOff", "script__stop_music", "add_todo"
@@ -454,7 +492,7 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
         ]:
             with self.subTest(text, made=made):
                 offer = self.offer([off, stop, add], made, plain=[stop])
-                whole = toolcalls.fix_whole({"message": {"content": text}, "done": True}, offer)["message"]
+                whole = (await toolcalls.fix_whole({"message": {"content": text}, "done": True}, offer))["message"]
                 pieces = await self.stream(text, offer)
                 self.assertTrue(pieces[-1]["done"])
                 for message in (whole, {"content": "".join(p["message"]["content"] for p in pieces),
@@ -479,15 +517,55 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
         }.items():
             with self.subTest(text):
                 pieces = await self.stream(text, offer)
-                for message in (toolcalls.fix_whole({"message": {"content": text}}, offer)["message"],
+                for message in ((await toolcalls.fix_whole({"message": {"content": text}}, offer))["message"],
                                 {"tool_calls": [c for p in pieces for c in p["message"].get("tool_calls", [])]}):
                     got = [(c["function"]["name"], c["function"]["arguments"]) for c in message.get("tool_calls") or []]
                     self.assertEqual(got, [call] if call else [])
 
+    async def test_wrong_first_half(self):
+        off = "intent__HassTurnOff"
+        offer = toolcalls.Offer({"tools": [
+            {"function": {"name": off, "parameters": {"properties": {"area": {"type": "string"}, "domain": {"type": "array"}}}}},
+            {"function": {"name": "light__HassLightSet", "parameters": {"properties": {"area": {"type": "string"}}}}},
+            {"function": {"name": "script__glados_stop_music", "parameters": {}}}]})
+        for text, call in {   # the first two are Gemma's own
+            'light__HassTurnOff{area:<|"|>Office<|"|>}\n': (off, {"area": "Office", "domain": ["light"]}),
+            'light__HassTurnOff(area="Office", domain=["light"])\nOff.': (off, {"area": "Office", "domain": ["light"]}),
+            'light__HassTurnOff.area: "Office"\nOff.': (off, {"area": "Office", "domain": ["light"]}),
+            'script__HassTurnOff{area: "Office"}': (off, {"area": "Office"}),
+            'intent__HassLightSet{area: "Office"}': ("light__HassLightSet", {"area": "Office"}),
+            "light__glados_stop_music": ("script__glados_stop_music", {}),
+        }.items():
+            with self.subTest(text):
+                pieces = await self.stream(text, offer)
+                self.assertEqual([(c["function"]["name"], c["function"]["arguments"]) for p in pieces
+                                  for c in p["message"].get("tool_calls", [])], [call])
+                self.assertEqual("".join(p["message"]["content"] for p in pieces), "")
+
+    async def test_asks_again_for_missing_arguments(self):
+        off, asked, answer = "intent__HassTurnOff", [], {"name": ["Lamp"]}
+
+        async def ask(name):
+            asked.append(name)
+            return answer
+
+        offer = self.offer([off, "add_todo"], [("add_todo", {"item": "milk"})])
+        offer.ask, offer.types[off] = ask, {"name": "string"}
+        for text in (f"{off}.\nThe lamp is off.", f"{off}.all\nThe lamp is off.", f"{off}All. The lamp is off."):
+            pieces = await self.stream(text, offer)
+            self.assertEqual([c["function"] for p in pieces for c in p["message"].get("tool_calls", [])],
+                             [{"index": 0, "name": off, "arguments": {"name": "Lamp"}}])
+            self.assertEqual("".join(p["message"]["content"] for p in pieces), "")
+        self.assertEqual(asked, [off] * 3)
+        self.assertEqual(await offer.settle("add_todo. Done."), ([], "Done."))   # made already, so nothing to ask
+        answer = None
+        self.assertEqual(await offer.settle(f"{off}. Off."), ([], toolcalls.NOT_DONE))
+        self.assertEqual(len(asked), 4)
+
     async def test_written_copy_beside_the_real_call(self):
         for text in ("intent__HassTurnOff. Off.", "intent__HassTurnOff{name: Lamp}"):
             offer, call = self.offer(["intent__HassTurnOff"]), ("intent__HassTurnOff", {"name": "Lamp"})
-            whole = toolcalls.fix_whole({"message": toolcalls.as_message([call], text)}, offer)["message"]
+            whole = (await toolcalls.fix_whole({"message": toolcalls.as_message([call], text)}, offer))["message"]
             self.assertEqual((whole["content"], len(whole["tool_calls"])), ("", 1))
             pieces = await self.stream(text, offer, call)
             self.assertEqual("".join(p["message"]["content"] for p in pieces), "")
@@ -498,12 +576,25 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
             "name": {"type": "string"}, "domain": {"type": "array", "items": {"type": "string"}}}}}}]})
         right = {"name": "all", "domain": ["light"], "other": 1}
         for sent in (right, {"name": ["all"], "domain": "light", "other": 1}):
-            whole = toolcalls.fix_whole({"message": toolcalls.as_message([("off", sent)])}, offer)
+            whole = await toolcalls.fix_whole({"message": toolcalls.as_message([("off", sent)])}, offer)
             self.assertEqual(whole["message"]["tool_calls"][0]["function"]["arguments"], right)
             for text in ("", "Fine, then. "):
                 pieces = await self.stream(text, offer, ("off", sent))
                 call = next(p for p in pieces if p["message"].get("tool_calls"))
                 self.assertEqual(call["message"]["tool_calls"][0]["function"]["arguments"], right)
+
+    async def test_whole_house_and_several_devices(self):
+        off, light = "intent__HassTurnOff", {"domain": ["light"]}
+        offer = toolcalls.Offer({"tools": [{"function": {"name": off, "parameters": {"properties": {
+            "name": {"type": "string"}, "area": {"type": "string"}, "domain": {"type": "array"}, "device_class": {"type": "array"}}}}}]})
+        for sent, calls in [({**light, "area": "Office", "device_class": ["light"]}, [{**light, "area": "Office"}]),
+                            ({**light, "area": "all"}, [{**light, "name": "all"}]),
+                            ({**light, "name": ["Desk", "Shelf"]}, [{**light, "name": "Desk"}, {**light, "name": "Shelf"}]),
+                            ({**light, "area": "all", "name": "Desk"}, [{**light, "area": "all", "name": "Desk"}])]:
+            for text, call in (("", (off, sent)), (off + json.dumps(sent), None)):
+                with self.subTest(text, sent=sent):
+                    pieces = await self.stream(text, offer, call)
+                    self.assertEqual([c["function"]["arguments"] for p in pieces for c in p["message"].get("tool_calls", [])], calls)
 
     async def test_ordinary_text_is_not_held_back(self):
         for text in ("Oh. It's you.", "Adding it", "`code` first"):

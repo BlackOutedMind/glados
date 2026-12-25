@@ -44,7 +44,8 @@ In `.env` beside `compose.yaml`:
 | `VOICE_NODES` | `desktop,tesla` | Order for speech |
 | `LLM_MODEL` | `gemma4:e4b-it-qat` | The shared model |
 | `EXACT_MODELS` | `k2-horizon:7b` | Other models that may be asked for by name |
-| `LLM_NUM_CTX` | `8192` | Context size for everyone. Set the same in `node/.env` |
+| `LLM_NUM_CTX` | `12288` | Context size for the shared model. Set the same in `node/.env`. In long talks the oldest turns are left out, so that there is always room for an answer |
+| `EXACT_NUM_CTX` | `8192` | Context size for `EXACT_MODELS` |
 | `PRELOAD` | `1` | `0` stops it from learning your hours and loading her early |
 | `PRELOAD_MINUTES` | `10` | How long before a usual hour |
 | `PRELOAD_IGNORE` | `qwen3.5:9b` | Model names that programs ask for, which don't count as you using her |

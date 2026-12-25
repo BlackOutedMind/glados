@@ -21,7 +21,8 @@ services:
       VOICE_NODES: ${VOICE_NODES:-desktop,tesla}
       LLM_MODEL: ${LLM_MODEL:-gemma4:e4b-it-qat}
       EXACT_MODELS: ${EXACT_MODELS:-k2-horizon:7b}
-      LLM_NUM_CTX: ${LLM_NUM_CTX:-8192}
+      LLM_NUM_CTX: ${LLM_NUM_CTX:-12288}
+      EXACT_NUM_CTX: ${EXACT_NUM_CTX:-8192}
       STYLE_FILE: /style/glados_lines.txt     # optional, made by learn.py
       TZ: ${TZ:-UTC}
       PRELOAD: ${PRELOAD:-1}                  # 0: don't learn her usual hours or load her early
