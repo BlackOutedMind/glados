@@ -50,10 +50,11 @@ script:
                   {%- set date = today + timedelta(days=offset) -%}
                   {%- set day = namespace(hours=[], rain=[]) -%}
                   {%- for h in hours -%}
-                    {%- set at = as_local(as_datetime(h.datetime)) -%}
-                    {%- if at.date() == date -%}
+                    {#- Open-Meteo's rain and gusts are those of the hour before the time they carry. -#}
+                    {%- set began = as_local(as_datetime(h.datetime) - timedelta(hours=1)) -%}
+                    {%- if began.date() == date -%}
                       {%- set day.hours = day.hours + [h] -%}
-                      {%- if (h.precipitation or 0) >= wet -%}{%- set day.rain = day.rain + [at] -%}{%- endif -%}
+                      {%- if (h.precipitation or 0) >= wet -%}{%- set day.rain = day.rain + [began] -%}{%- endif -%}
                     {%- endif -%}
                   {%- endfor -%}
                   {#- The last day can be cut short. Today always is, by the hours that have passed. -#}
