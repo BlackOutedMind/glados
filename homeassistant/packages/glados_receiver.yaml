@@ -80,7 +80,8 @@ script:
                   continue_on_error: true
               until: "{{ repeat.index >= 10 or (has_value(receiver) and not is_state(receiver, 'off') and (state_attr(receiver, 'source_list') or []) | length > 0) }}"
 
-      # Find the input by a few loosely spoken words. More than one that fits is a question for the user.
+      # Find the input by a few loosely spoken words. More than one that fits is a question for the user, and has to
+      # end with a question mark: only then does Home Assistant listen for the answer without the wake word.
       - variables:
           found: >-
             {%- macro plain(text) -%}
@@ -113,7 +114,7 @@ script:
           target: "{{ found[0] if found | length == 1 else '' }}"
           problem: >-
             {%- if found | length > 1 -%}
-              "{{ asked }}" can mean {{ found | join(' or ') }}. Nothing was changed. Ask the user which one.
+              Nothing was changed yet. The last words of your answer must be this question, with nothing after it: Do you mean {{ found | join(' or ') }}?
             {%- elif not found and state_attr(receiver, 'source_list') -%}
               The receiver has no input called "{{ asked }}". Nothing was changed. Its inputs are: {{ state_attr(receiver, 'source_list') | join(', ') }}.
             {%- elif not found -%}
