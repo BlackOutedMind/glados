@@ -21,7 +21,7 @@ services:
       # Written by hosts/desktop/ai-node-busy.sh. On the P4 it never exists, so she is never busy there.
       BUSY_FILE: /run/ai-node/busy
     volumes:
-      - models:/models
+      - ${VOICE_MODELS:-models}:/models      # a folder, or a new volume
       - ${AI_NODE_DIR:-/var/lib/ai-node}:/run/ai-node:ro
 
 volumes:

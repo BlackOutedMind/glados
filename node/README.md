@@ -10,8 +10,10 @@ In this folder:
 
    ```bash
    NODE_NAME=tesla            # or desktop, as in the orchestrator's NODES
-   OLLAMA_DIR=/path/to/ollama # only if you already have a folder with models in it
+   OLLAMA_DIR=/path/to/ollama # a folder with models in it, or an empty one on a big disk
    ```
+
+   Without `OLLAMA_DIR`, models go into a Docker volume. They take 12 GB or more, so set it if `/var/lib/docker` is short on space (`df -h /var/lib/docker`).
 
 2. Start it:
 
@@ -28,6 +30,8 @@ In this folder:
    docker compose exec ollama ollama pull hf.co/IFM/K2-Horizon-7B-GGUF:Q4_K_M
    docker compose exec ollama ollama cp hf.co/IFM/K2-Horizon-7B-GGUF:Q4_K_M k2-horizon:7b
    ```
+
+   The pull can fail because Ollama can't fetch the model's licence file. Supplying that file by hand and pulling again has worked. Importing the downloaded model file avoids it: see `openwebui/README.md`.
 
 `curl -s http://localhost:8766/node/status` shows the model, and why the machine is busy if it is. Before the orchestrator runs, `orchestrator_error` is expected.
 

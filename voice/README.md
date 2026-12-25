@@ -24,7 +24,7 @@ It runs on a CPU without AVX, but an older one will be slower than this table. `
 
 ## Install
 
-In this folder. The first start downloads about 1.8 GB of models.
+In this folder. The first start downloads about 1.8 GB of models into a Docker volume. If `/var/lib/docker` is short on space (`df -h /var/lib/docker`), first name a folder on a bigger disk in `.env`, such as `VOICE_MODELS=/srv/glados/voice-models`.
 
 ```bash
 docker compose up -d --build                                             # Tesla P4 VM, on the CPU
@@ -52,6 +52,7 @@ Put these in a `.env` file next to the compose files.
 | `TTS_LENGTH` | `1.0` | Higher is slower speech |
 | `WHISPER_MODEL` | `small` | `base` is faster and less exact, clearly so in Portuguese |
 | `WHISPER_LANGUAGE` | `en` | When the caller names none. `auto` detects it, which takes longer |
+| `VOICE_MODELS` | a new volume | Folder for the downloaded models, as a full path |
 | `IDLE_UNLOAD_SECONDS` | `0` (300 on a GPU) | Unload the models after this long without use; 0 keeps them |
 
 Words she mispronounces go in `SAY` in `speech_text.py`.
