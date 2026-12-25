@@ -49,7 +49,7 @@ class SpeechText(unittest.TestCase):
 
 class OpenWebuiVoice(unittest.TestCase):
     def test_keeps_other_settings_but_not_the_old_key(self):
-        voice = {"bridge_url": "http://b/v1/", "tts": {"ENGINE": "openai"}, "stt": {"ENGINE": "openai"}}
+        voice = {"speech_url": "http://b/v1/", "tts": {"ENGINE": "openai"}, "stt": {"ENGINE": "openai"}}
         current = {
             "tts": {"ENGINE": "azure", "OPENAI_API_KEY": "secret", "OPENAI_PARAMS": {"speed": 2}, "API_KEY": "kept"},
             "stt": {"WHISPER_MODEL": "base"},

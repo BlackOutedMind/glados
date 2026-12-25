@@ -141,9 +141,13 @@ class OpenWebui(unittest.TestCase):
         """Told about a list she has no tools for, she makes up its contents."""
         config = apply.load_config(ROOT / "openwebui" / "chat.toml")
         for part in ("chat", "code"):
-            on = apply.build_model(config[part], config["todo"], True)
-            off = apply.build_model(config[part], config["todo"], False)
+            on = apply.build_model(config[part], config["tools"], {"todo": "x"})
+            off = apply.build_model(config[part], config["tools"], {})
+            both = apply.build_model(config[part], config["tools"], {"todo": "x", "music": "y"})
             self.assertEqual(on["meta"]["toolIds"], ["server:glados-todo"])
+            self.assertEqual(both["meta"]["toolIds"], ["server:glados-todo", "server:glados-music"])
+            self.assertIn("play_music", both["params"]["system"])
+            self.assertNotIn("play_music", on["params"]["system"])
             self.assertEqual(off["meta"]["toolIds"], [])
             for action in todo.ACTIONS:
                 self.assertIn(action, on["params"]["system"])

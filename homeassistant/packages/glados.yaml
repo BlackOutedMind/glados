@@ -1,0 +1,65 @@
+# Lets Assist, dashboards and automations play music through music/server.py.
+# Copy to <Home Assistant config>/packages/. See homeassistant/README.md.
+#
+# Needs in secrets.yaml:   glados_music_auth: "Bearer <MUSIC_TOKEN from music/.env>"
+
+rest_command:
+  glados_play_music:
+    url: "http://192.168.1.140:8780/play"
+    method: post
+    headers:
+      Authorization: !secret glados_music_auth
+    content_type: "application/json"
+    payload: "{{ {'query': query, 'source': 'home_assistant', 'requester': 'Home Assistant'} | to_json }}"
+    timeout: 90          # the receiver may have to turn on first
+  glados_stop_music:
+    url: "http://192.168.1.140:8780/stop"
+    method: post
+    headers:
+      Authorization: !secret glados_music_auth
+    content_type: "application/json"
+    payload: "{\"source\": \"home_assistant\"}"
+    timeout: 30
+
+script:
+  glados_play_music:
+    alias: Play music
+    description: >-
+      Plays music on the home theater. Use it for any request to play a song, an artist, Sirius XM or just some music.
+      Leave query out when nothing is named. Tell the user the returned message.
+    mode: restart
+    fields:
+      query:
+        name: What to play
+        description: The song, artist or station in the user's own words, such as Still Alive or music by Tim Maia.
+        example: Still Alive
+        required: false
+        selector:
+          text:
+    sequence:
+      - action: rest_command.glados_play_music
+        data:
+          query: "{{ query | default('') }}"
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          result:
+            message: >-
+              {{ (answer | default({})).get('content', {}).get('message', 'The music service does not answer. Nothing is playing.') }}
+      - stop: Done
+        response_variable: result
+
+  glados_stop_music:
+    alias: Stop music
+    description: Stops the music at home. Tell the user the returned message.
+    mode: single
+    sequence:
+      - action: rest_command.glados_stop_music
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          result:
+            message: >-
+              {{ (answer | default({})).get('content', {}).get('message', 'The music service does not answer.') }}
+      - stop: Done
+        response_variable: result

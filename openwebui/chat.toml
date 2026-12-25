@@ -22,8 +22,8 @@ code_pattern = '''(?x)
 | \b(traceback|stack\ ?trace|syntax\ ?error|type\ ?error|segfault|compiler\ error|merge\ conflict|git\ (commit|rebase|merge|push|pull|branch|diff))\b
 '''
 
-# General chat. The voice, Discord and Home Assistant steps should call this id
-# directly, so they always get the spoken style.
+# General chat. Home Assistant and Discord don't use Open WebUI: they ask the
+# orchestrator for "glados" or bring their own prompt.
 [chat]
 id = "glados-chat"
 name = "GLaDOS (chat)"
@@ -51,10 +51,18 @@ temperature = 1.0
 top_p = 0.95
 num_ctx = 8192      # fits 8 GB as is; README.md says how to get 16384
 
-# Her todo list. Both models get it when TODO_TOKEN is set; see todo/README.md.
-[todo]
+# What she can do besides talk. Both models get a tool when its token is set.
+[tools.todo]          # todo/README.md
 id = "glados-todo"
 name = "GLaDOS todo list"
+token = "TODO_TOKEN"                # the environment variable that holds it
 url = "http://192.168.1.140:8771"   # the Tesla P4, as Open WebUI reaches it
 prompt = "persona/todo.md"          # added after the other prompts when it is on
 prompt_off = "persona/todo-off.md"  # and when it is off
+
+[tools.music]         # music/README.md
+id = "glados-music"
+name = "GLaDOS music"
+token = "MUSIC_TOKEN"
+url = "http://192.168.1.140:8780"
+prompt = "persona/music.md"

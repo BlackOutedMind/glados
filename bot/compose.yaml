@@ -1,0 +1,13 @@
+# Run on the management server:  docker compose up -d --build
+# Settings go in .env beside this file; README.md lists them.
+services:
+  bot:
+    build: .
+    image: glados-bot
+    restart: unless-stopped
+    user: "${BOT_UID:-1000}:${BOT_GID:-1000}"    # the owner of the data folder
+    env_file: .env
+    environment:
+      HOME: /tmp                                 # yt-dlp's cache
+    volumes:
+      - ${BOT_DATA:-./data}:/app/data

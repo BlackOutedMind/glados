@@ -1,0 +1,184 @@
+"""Her side of a conversation: the prompt, the tools and the checks on what she claims to have done."""
+
+import json
+import logging
+import re
+
+import aiohttp
+
+from days import plain
+
+log = logging.getLogger("glados-bot")
+
+MAX_ROUNDS = 5
+MODEL = "glados-discord"   # not a name the orchestrator knows, so it uses the shared model and leaves the prompt alone
+
+
+class Unreachable(Exception):
+    pass
+
+
+def tool(name, description, required=(), /, **properties):
+    return {"type": "function", "function": {
+        "name": name, "description": description,
+        "parameters": {"type": "object", "required": list(required), "properties": properties}}}
+
+
+def text(description, /, **more):
+    return {"type": "string", "description": description, **more}
+
+
+def number(description):
+    return {"type": "number", "description": description}
+
+
+BRAT_STYLES = ["green", "white", "remix", "scribble", "banner"]
+
+TOOLS = [
+    tool("create_event", "Create a Discord event. For 'marca o jogo pra sexta 21h' or 'schedule a game night'.", ["day"],
+         day=text("The day as they said it: a weekday, today, tomorrow or a date"),
+         hour=text("Start time, such as 21:00. Leave out if they gave none"),
+         name=text("Leave out unless they named it"), description=text("Optional"),
+         duration_hours=number("Optional"), location=text("Optional")),
+    tool("post_poll", "Post the poll that asks which day suits everyone. For 'faz a enquete' or 'ask who can play when'.",
+         deadline_hours=number("Hours until it closes. Leave out if they gave none"),
+         hour=text("Start time of the event. Leave out if they gave none"), title=text("Leave out unless they gave one")),
+    tool("play_music", "Play a song in the voice call. For 'toca X' or 'play something'.",
+         query=text("Song, artist or link. Leave out to pick anything")),
+    tool("stop_music", "Stop the music."),
+    tool("join_voice", "Join a voice call. For 'entra na call'.",
+         channel=text("Leave out to join the person who asked")),
+    tool("leave_voice", "Leave the voice call. For 'sai da call'."),
+    tool("send_message", "Send a message to another text channel, only when they ask you to.", ["channel", "text"],
+         channel=text("Channel name"), text=text("What to send")),
+    tool("read_channel", "Read what people wrote in a text channel. Only when they ask what was said there, never for "
+         "votes, events or general questions.", ["channel"],
+         channel=text("Channel name"), limit={"type": "integer", "description": "How many, 1 to 30"}),
+    tool("make_brat", "Make a 'brat' album cover image with a text on it. Only when they ask for a brat.", ["text"],
+         text=text("The words on the cover"), style=text("Leave out for green", enum=BRAT_STYLES)),
+]
+MEME_TOOL = tool("play_meme", "Play one of the server's memes when it fits the moment or they ask for it.", ["meme"],
+                 meme=text("Its title or trigger from the list"))
+MINECRAFT_TOOL = tool("minecraft_status", "Ask how the Minecraft server and its reactor are doing.")
+
+# What people write when they want something done, on text without accents. Only used to catch her claiming
+# an action she didn't take, so it asks for a clear request.
+_ASK = r"(?:^|\b(?:glados|voce|pode|poderia|por favor|please|could you|can you|and|e)[ ,]+)"
+INTENTS = {
+    "create_event": re.compile(_ASK + r"(?:cria|crie|marca|marque|agenda|agende|create|schedule|make|set up)\b.{0,30}"
+                               r"\b(?:evento|jogo|jogatina|sessao|event|game|session)\b"),
+    "post_poll": re.compile(_ASK + r"(?:cria|crie|faz|faca|abre|abra|manda|posta|post|make|start|create|run)\b.{0,20}"
+                            r"\b(?:enquete|votacao|poll|vote)\b"),
+    "make_brat": re.compile(_ASK + r"(?:cria|crie|faz|faca|gera|gere|make|create|do)\b.{0,20}\bbrat\b"),
+    "play_music": re.compile(_ASK + r"(?:toca|toque|bota|coloca|poe|play|put on)\b.{0,40}\S"),
+}
+COMMANDS = {"create_event": "!event", "post_poll": "!poll", "make_brat": "!brat", "play_music": "!play"}
+_BY_NAME = {t["function"]["name"]: t for t in [*TOOLS, MEME_TOOL, MINECRAFT_TOOL]}
+
+
+def intent(message):
+    """The tool a message clearly asks for, or None."""
+    message = plain(message).strip()
+    return next((name for name, pattern in INTENTS.items() if pattern.search(message)), None)
+
+
+def tidy(content, names=()):
+    """Take out what doesn't belong in a chat message."""
+    content = re.sub(r"<think>.*?(</think>|\Z)", "", content, flags=re.DOTALL).strip()
+    content = re.sub(r"<(tool_code|tool_call)>.*?(</\1>|\Z)", "", content, flags=re.DOTALL).strip()   # a call to nothing
+    label = "|".join(re.escape(n) for n in ("GLaDOS", *names) if n)
+    content = re.sub(rf"^(?:\*\*)?(?:{label})(?:\*\*)?\s*:\s*(?:\*\*)?", "", content, flags=re.IGNORECASE)
+    # *sighs* between sentences; "*really* bad" is emphasis and stays.
+    content = re.sub(r"(?:^|(?<=[.!?…])\s+)\*[a-zà-ü][^*\n]{0,60}\*(?=\s*(?:$|[A-ZÀ-Ü\"]))", " ", content, flags=re.MULTILINE)
+    return re.sub(r"[ \t]{2,}", " ", content).strip()
+
+
+class Brain:
+    def __init__(self, http, url, prompt, model=MODEL, num_ctx=8192, timeout=180, think=False):
+        self.http, self.url, self.prompt = http, url.rstrip("/"), prompt
+        self.model, self.num_ctx, self.timeout, self.think = model, num_ctx, timeout, think
+
+    async def _chat(self, messages, **more):
+        body = {"model": self.model, "messages": messages, "stream": False, "think": self.think,
+                "options": {"temperature": 0.3, "top_p": 0.95, "top_k": 64, "num_ctx": self.num_ctx}, **more}
+        try:
+            async with self.http.post(self.url + "/api/chat", json=body,
+                                      timeout=aiohttp.ClientTimeout(total=self.timeout)) as r:
+                answer = await r.json(content_type=None)
+                if r.status != 200:
+                    raise Unreachable(answer.get("error") if isinstance(answer, dict) else r.status)
+                return answer["message"]
+        except (aiohttp.ClientError, TimeoutError, ValueError, KeyError) as e:
+            raise Unreachable(str(e) or type(e).__name__) from e
+
+    async def plain(self, instructions, facts):
+        """One line in her words about something that happened, without tools or history."""
+        message = await self._chat([{"role": "system", "content": f"{self.prompt}\n\n{instructions}"},
+                                    {"role": "user", "content": facts}])
+        return tidy(message.get("content") or "")
+
+    async def reply(self, context, history, said, tools, run, names=()):
+        """Her answer to `said`. run(name, arguments) does an action and returns what happened, as text."""
+        messages = [{"role": "system", "content": f"{self.prompt}\n\n{context}"}, *history,
+                    {"role": "user", "content": said}]
+        allowed = [t["function"]["name"] for t in tools]
+        done, content = [], ""
+        for _ in range(MAX_ROUNDS):
+            message = await self._chat(messages, tools=tools)
+            content = message.get("content") or ""
+            calls = [(c["function"]["name"], c["function"].get("arguments") or {}) for c in message.get("tool_calls") or []]
+            if not calls:   # the orchestrator already turned written-out calls into real ones
+                break
+            messages.append({"role": "assistant", "content": content, "tool_calls": [
+                {"function": {"name": n, "arguments": a}} for n, a in calls]})
+            for name, arguments in calls:
+                if name not in allowed:
+                    result = "There is no such tool."
+                elif (name, arguments) in done:
+                    result = "You already did this. Answer them now."
+                else:
+                    done.append((name, arguments))
+                    result = await run(name, arguments)
+                log.info("Tool %s(%s): %s", name, arguments, result)
+                messages.append({"role": "tool", "tool_name": name, "content": result})
+        else:
+            content = (await self._chat(messages)).get("content") or ""   # out of rounds: answer without tools
+
+        # `said` starts with a name label; what counts is what comes after it.
+        wanted = intent(said.partition(": ")[2] or said)
+        if wanted in allowed and wanted not in [name for name, _ in done]:
+            content = await self._insist(messages, said, content, wanted, run)
+        return await self._not_empty(tidy(content, names), messages, names)
+
+    async def _not_empty(self, content, messages, names):
+        """After an action she sometimes says nothing at all. Ask again without tools, then settle for the result."""
+        if not content:
+            content = tidy((await self._chat(messages)).get("content") or "", names)
+        if not content and messages[-1]["role"] == "tool":
+            content = messages[-1]["content"][:500]
+        return content or "..."
+
+    async def _insist(self, messages, said, content, wanted, run):
+        """She was clearly asked for something and only talked. Ask her for the details as JSON and do it."""
+        function = _BY_NAME[wanted]["function"]
+        schema = {"type": "object", "required": ["requested"], "properties": {
+            "requested": {"type": "boolean"}, **function["parameters"]["properties"]}}
+        ask = (f"This was the request: \"{said}\"\nNothing has been done yet. The action is: {function['description']} "
+               "Fill in its details from their words, as JSON. Set requested to false only if they talk about it "
+               "without wanting it done now.")
+        try:
+            answer = await self._chat([*messages, {"role": "user", "content": ask}], format=schema)
+            details = json.loads(answer.get("content") or "")
+        except (Unreachable, ValueError):
+            details = None
+        if isinstance(details, dict) and not details.pop("requested", True):
+            return content
+        if not isinstance(details, dict):
+            return f"Nothing was done. Try {COMMANDS[wanted]}."
+        details = {k: v for k, v in details.items() if v not in (None, "")}
+        result = await run(wanted, details)
+        log.info("Asked again for %s(%s): %s", wanted, details, result)
+        messages = [*messages, {"role": "assistant", "content": "", "tool_calls": [
+            {"function": {"name": wanted, "arguments": details}}]},
+            {"role": "tool", "tool_name": wanted, "content": result}]
+        return (await self._chat(messages)).get("content") or result

@@ -5,6 +5,7 @@ Needs orchestrator/requirements.txt installed and is skipped without it.
 
 import importlib.util
 import io
+import json
 import os
 import sys
 import tempfile
@@ -24,13 +25,14 @@ try:
     from wyoming.error import Error
     from wyoming.server import AsyncEventHandler, AsyncServer
     from wyoming.tts import Synthesize
-    import av  # noqa: F401
+    import av  # noqa: F401  (speech.py needs it)
 except ImportError:
     raise unittest.SkipTest("orchestrator/requirements.txt is not installed")
 
 sys.path.insert(0, str(ROOT / "orchestrator"))
 import persona  # noqa: E402
 import speech  # noqa: E402
+import toolcalls  # noqa: E402
 
 
 def load(name, path):
@@ -279,6 +281,43 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         await self.until(lambda: self.o.nodes["tesla"].status["model"] == "new:1b")
         await self.client.post("/api/chat", json={"model": "glados", "messages": [{"role": "user", "content": "Hi"}]})
         self.assertEqual(self.ollama.requests[-1]["model"], "new:1b")
+
+
+class WrittenCalls(unittest.IsolatedAsyncioTestCase):
+    NAMES = ["add_todo", "list_todos", "play_music"]
+    CALLS = {
+        'add_todo{item:<|"|>milk, eggs<|"|>}\nI added it.': [("add_todo", {"item": "milk, eggs"})],
+        'add_todo({"item": "say \\"hi: you\\"", "n": 2})': [("add_todo", {"item": 'say \\"hi: you\\"', "n": 2})],
+        '```tool_code\nplay_music(query="Still (Alive)", loud=True)\n```': [("play_music", {"query": "Still (Alive)", "loud": True})],
+        "list_todos{}": [("list_todos", {})],
+        "add_todo{item: milk}\nadd_todo{item: eggs}": [("add_todo", {"item": "milk"}), ("add_todo", {"item": "eggs"})],
+        '{"name": "play_music", "arguments": {"query": "x"}}': [("play_music", {"query": "x"})],
+        "Oh. It's you.": [], "list_todos is a tool.": [], "add_todo{item": [], '{"name": "other"}': [], "": [],
+    }
+
+    async def stream(self, text):
+        async def lines():
+            for i in range(0, len(text), 3):
+                yield json.dumps({"message": {"role": "assistant", "content": text[i:i + 3]}, "done": False}).encode() + b"\n"
+            yield json.dumps({"message": {"role": "assistant", "content": ""}, "done": True, "eval_count": 5}).encode() + b"\n"
+
+        return [json.loads(line) async for line in toolcalls.fix_stream(lines(), self.NAMES)]
+
+    async def test_whole_and_streamed(self):
+        for text, calls in self.CALLS.items():
+            with self.subTest(text):
+                self.assertEqual(toolcalls.parse(text, self.NAMES), calls)
+                pieces = await self.stream(text)
+                self.assertEqual((pieces[-1]["done"], pieces[-1]["eval_count"]), (True, 5))
+                got = [(c["function"]["name"], c["function"]["arguments"]) for p in pieces for c in p["message"].get("tool_calls", [])]
+                self.assertEqual(got, calls)
+                self.assertEqual("".join(p["message"]["content"] for p in pieces), "" if calls else text)
+
+    async def test_ordinary_text_is_not_held_back(self):
+        for text in ("Oh. It's you.", "Adding it", "`code` first"):
+            self.assertFalse(toolcalls.undecided(text, self.NAMES), text)
+        for text in ("", "add", "add_todo", "add_todo{it", "```", "<tool_co"):
+            self.assertTrue(toolcalls.undecided(text, self.NAMES), text)
 
 
 class StyleLines(unittest.TestCase):

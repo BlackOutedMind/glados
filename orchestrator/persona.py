@@ -5,7 +5,6 @@ don't come through here.
 """
 
 import datetime
-import os
 from pathlib import Path
 
 NAMES = {"glados", "glados:latest", "default", "default:latest"}

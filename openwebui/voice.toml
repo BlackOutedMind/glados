@@ -3,12 +3,12 @@
 # Open WebUI has one set of speech settings for everyone, so this replaces the
 # current ones. Settings not named here are left as they are.
 
-# The voice bridge, as Open WebUI reaches it. Inside Docker, "localhost" is the
+# The orchestrator, as Open WebUI reaches it. Inside Docker, "localhost" is the
 # container itself, so use the machine's address.
-bridge_url = "http://192.168.1.110:8770/v1"
+speech_url = "http://192.168.1.110:8765/v1"
 
 [tts]
-ENGINE = "openai"         # the protocol, not the company: requests go to bridge_url
+ENGINE = "openai"         # the protocol, not the company: requests go to speech_url
 MODEL = "glados"
 VOICE = "glados"
 SPLIT_ON = "punctuation"  # sentence by sentence, so Call Mode starts talking sooner

@@ -1,0 +1,210 @@
+"""One voice call: she listens, answers when she hears her name, and plays things."""
+
+import asyncio
+import io
+import logging
+import re
+import time
+import wave
+
+import aiohttp
+import discord
+
+from days import plain
+from hearing import RATE, HearingClient, Utterances
+from mixer import Mixer, wav_to_pcm
+
+log = logging.getLogger("glados-bot")
+
+# What speech-to-text makes of "GLaDOS", mostly in Portuguese.
+WAKE_WORDS = ["glados", "gelados", "glado", "glad os", "glad us", "gladus", "gladys", "gladis", "glaudos", "gladios",
+              "guilados", "gulados", "claudos", "cladus", "ei glados"]
+
+
+def wake_pattern(extra=()):
+    words = sorted({plain(w).strip() for w in [*WAKE_WORDS, *extra] if w.strip()}, key=len, reverse=True)
+    return re.compile(r"\b(?:" + "|".join(map(re.escape, words)) + r")\b")
+
+
+def to_wav(pcm):
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes(pcm)
+    return out.getvalue()
+
+
+class VoiceOffline(Exception):
+    pass
+
+
+class Speech:
+    """Her voice and ears, through the orchestrator."""
+
+    def __init__(self, http, url, voice="glados", language="pt"):
+        self.http, self.url, self.voice, self.language = http, url.rstrip("/"), voice, language
+
+    async def say(self, text):
+        try:
+            async with self.http.post(self.url + "/v1/audio/speech", json={"input": text, "voice": self.voice},
+                                      timeout=aiohttp.ClientTimeout(total=120)) as r:
+                if r.status != 200:
+                    raise VoiceOffline(f"{r.status}: {(await r.text())[:200]}")
+                return await r.read()
+        except (aiohttp.ClientError, TimeoutError) as e:
+            raise VoiceOffline(str(e) or type(e).__name__) from e
+
+    async def hear(self, data, language=None):
+        form = aiohttp.FormData()
+        form.add_field("language", language or self.language)
+        form.add_field("file", data, filename="audio")
+        try:
+            async with self.http.post(self.url + "/v1/audio/transcriptions", data=form,
+                                      timeout=aiohttp.ClientTimeout(total=180)) as r:
+                if r.status != 200:
+                    raise VoiceOffline(f"{r.status}: {(await r.text())[:200]}")
+                return (await r.json())["text"].strip()
+        except (aiohttp.ClientError, TimeoutError, KeyError) as e:
+            raise VoiceOffline(str(e) or type(e).__name__) from e
+
+
+class Call:
+    """A connected call in one server."""
+
+    def __init__(self, bot, guild, text_channel):
+        self.bot, self.guild, self.text_channel = bot, guild, text_channel
+        self.settings = bot.settings
+        self.client = None
+        s = self.settings
+        self.mixer = Mixer(s.music_volume, s.music_duck)
+        self.utterances = Utterances(s.silence, s.shortest, s.longest, s.threshold)
+        self.wake = wake_pattern(s.wake_words)
+        self.follow_up_until = 0.0
+        self.answering = False
+        self.alone_since = None
+        self.task = None
+
+    @property
+    def channel(self):
+        return self.client.channel if self.client else None
+
+    @property
+    def connected(self):
+        return self.client is not None and self.client.is_connected()
+
+    async def join(self, channel):
+        if self.client:
+            await self.client.move_to(channel)
+        else:
+            self.client = await channel.connect(cls=HearingClient, timeout=30)
+            self.task = asyncio.create_task(self._watch())
+        self.listen(self.bot.listening)
+
+    def listen(self, on):
+        if on:
+            loop = asyncio.get_running_loop()
+            self.client.listen(lambda user, pcm: loop.call_soon_threadsafe(self._sound, user, pcm))
+        else:
+            self.client.stop_listening()
+            self.utterances.forget()
+
+    async def leave(self):
+        self.bot.calls.pop(self.guild.id, None)
+        if self.task and self.task is not asyncio.current_task():
+            self.task.cancel()
+        self.mixer.stop()
+        if self.client:
+            self.client.stop_listening()
+            await self.client.disconnect(force=True)
+
+    # Playing
+
+    def _play(self):
+        if self.connected and self.mixer.active and not self.client.is_playing():
+            loop = asyncio.get_running_loop()
+            # Something may be added just as playback runs out, so look again when it ends.
+            self.client.play(self.mixer, after=lambda _: loop.call_soon_threadsafe(self._play))
+
+    def play(self, path_or_url, title):
+        before = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5" if "://" in str(path_or_url) else None
+        self.mixer.set_music(discord.FFmpegPCMAudio(str(path_or_url), before_options=before, options="-vn"), title)
+        self._play()
+
+    async def say(self, text):
+        """Speak sentence by sentence, so she starts before the whole reply is ready."""
+        for part in re.findall(r"[^.!?…\n]+[.!?…]*", text):
+            if re.search(r"\w", part):
+                self.mixer.say(await asyncio.to_thread(wav_to_pcm, await self.bot.speech.say(part.strip())))
+                self._play()
+
+    def stop(self):
+        self.mixer.stop()
+
+    # Listening
+
+    def _sound(self, user, pcm):
+        if not self.answering:   # talking over her answer is ignored
+            self.utterances.add(user, pcm, time.monotonic())
+
+    async def _watch(self):
+        while True:
+            await asyncio.sleep(0.1)
+            try:
+                if not await self._still_wanted():
+                    return
+                if self.client.is_deaf:
+                    log.warning("Can't decrypt this call any more, joining again")
+                    await self._rejoin()
+                for user, pcm in self.utterances.finished(time.monotonic()):
+                    await self._heard(user, pcm)
+            except (discord.DiscordException, asyncio.TimeoutError) as e:
+                log.warning("Call: %s", e or type(e).__name__)
+
+    async def _still_wanted(self):
+        now = time.monotonic()
+        if any(not m.bot for m in self.channel.members):
+            self.alone_since = None
+        elif self.alone_since is None:
+            self.alone_since = now
+        elif now - self.alone_since > self.settings.idle_leave:
+            await self.leave()
+            return False
+        return True
+
+    async def _rejoin(self):
+        channel = self.channel
+        self.client.stop_listening()
+        await self.client.disconnect(force=True)
+        self.client = await channel.connect(cls=HearingClient, timeout=30)
+        self.listen(self.bot.listening)
+        self._play()
+
+    async def _heard(self, user_id, pcm):
+        member = self.guild.get_member(user_id)
+        if member is None or member.bot:
+            return
+        try:
+            text = await self.bot.speech.hear(to_wav(pcm))
+        except VoiceOffline as e:
+            log.warning("Hearing is offline: %s", e)
+            return
+        if not text:
+            return
+        log.debug("%s said: %s", member, text)
+        meme = self.bot.memes(self.guild).triggered(text)
+        if meme:
+            await self.bot.play_meme(self.guild, meme, self.text_channel)
+            return
+        if not self.wake.search(plain(text)) and time.monotonic() > self.follow_up_until:
+            return
+        self.answering = True
+        try:
+            await self.bot.answer_call(self, member, text)
+            while self.mixer.speaking:
+                await asyncio.sleep(0.1)
+        finally:
+            self.answering = False
+            self.utterances.forget()
+            self.follow_up_until = time.monotonic() + self.settings.follow_up if self.settings.follow_up else 0.0

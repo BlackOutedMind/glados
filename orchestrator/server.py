@@ -20,6 +20,7 @@ from aiohttp import web
 from wyoming.server import AsyncServer
 
 import speech
+import toolcalls
 from persona import NAMES, Persona
 
 log = logging.getLogger("glados-orchestrator")
@@ -161,11 +162,9 @@ class Orchestrator:
             body["options"] = {**(body.get("options") or {}), "num_ctx": self.num_ctx}
         return json.dumps(body).encode()
 
-    async def forward(self, request, path=None, body=None):
+    async def forward(self, request):
         """Pass a request to the first node that takes it and stream the answer back."""
-        path = path or request.path
-        raw = await request.read() if body is None else None
-        exact = None
+        path, raw, body, exact = request.path, await request.read(), None, None
         if raw:
             try:
                 body = json.loads(raw)
@@ -181,6 +180,7 @@ class Orchestrator:
                 exact = asked
 
         headers = {k: v for k, v in request.headers.items() if k.lower() not in HOP_HEADERS}
+        tools = toolcalls.tool_names(body) if body and path == "/api/chat" else []
         problems = []
         for node in self.llm_nodes(exact):
             data = self.request_for(node, path, body, exact) if body else raw
@@ -191,10 +191,18 @@ class Orchestrator:
                         problems.append(f"{node.name}: {(await upstream.json())['error']}")
                         continue
                     kept = {k: v for k, v in upstream.headers.items() if k.lower() not in HOP_HEADERS}
-                    response = web.StreamResponse(status=upstream.status, headers={**kept, "X-AI-Node": node.name})
+                    kept["X-AI-Node"] = node.name
+                    if tools and upstream.status == 200 and body.get("stream") is False:
+                        kept.pop("Content-Type", None)
+                        answer = toolcalls.fix_whole(await upstream.json(content_type=None), tools)
+                        return web.json_response(answer, headers=kept)
+                    response = web.StreamResponse(status=upstream.status, headers=kept)
                     await response.prepare(request)
+                    chunks = upstream.content.iter_any()
+                    if tools and upstream.status == 200:
+                        chunks = toolcalls.fix_stream(upstream.content, tools)
                     try:
-                        async for chunk in upstream.content.iter_any():
+                        async for chunk in chunks:
                             await response.write(chunk)
                     except aiohttp.ClientError as e:
                         # Too late for another node. Cut the connection, so the caller sees it broke.
@@ -240,6 +248,7 @@ async def tags(request):
     o = request.app[ORCHESTRATOR]
     found = await o.first_json("/api/tags") or {"models": []}
     shared = next((m for m in found["models"] if m["name"] == o.model), {})
+    found["models"] = [m for m in found["models"] if m["name"] not in NAMES]   # one from an earlier setup
     found["models"].insert(0, {**shared, "name": "glados:latest", "model": "glados:latest"})
     return web.json_response(found)
 
