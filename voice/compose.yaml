@@ -16,7 +16,7 @@ services:
       TTS_STYLE: ${TTS_STYLE:-Neutral}
       TTS_LENGTH: ${TTS_LENGTH:-1.0}
       STT_DEVICE: ${STT_DEVICE:-cpu}
-      WHISPER_MODEL: ${WHISPER_MODEL:-small.en}
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}
       WHISPER_LANGUAGE: ${WHISPER_LANGUAGE:-en}
       IDLE_UNLOAD_SECONDS: ${IDLE_UNLOAD_SECONDS:-0}
       # Written by hosts/desktop/ai-node-busy.sh. On the P4 it never exists, so she is never busy there.

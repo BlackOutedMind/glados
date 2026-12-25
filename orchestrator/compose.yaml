@@ -1,0 +1,27 @@
+# Run on the management server:  docker compose up -d --build
+# There is no login on these ports. Keep them on your LAN.
+services:
+  orchestrator:
+    build:
+      context: ..
+      dockerfile: orchestrator/Dockerfile
+    image: glados-orchestrator
+    restart: unless-stopped
+    ports:
+      - "11434:11434"   # Ollama and OpenAI APIs, speech, web page
+      - "8765:8765"     # the same
+      - "10200:10200"   # Wyoming speech
+      - "10300:10300"   # Wyoming speech-to-text
+    environment:
+      # Chat goes to the first free machine in NODES (or LLM_NODES), speech to the first in VOICE_NODES.
+      # With both free that splits the work: the Tesla P4 thinks, the desktop talks and listens.
+      NODES: ${NODES:-tesla=192.168.1.140,desktop=192.168.1.90}
+      LLM_NODES: ${LLM_NODES:-}
+      VOICE_NODES: ${VOICE_NODES:-desktop,tesla}
+      LLM_MODEL: ${LLM_MODEL:-gemma4:e4b-it-qat}
+      EXACT_MODELS: ${EXACT_MODELS:-k2-horizon:7b}
+      LLM_NUM_CTX: ${LLM_NUM_CTX:-8192}
+      STYLE_FILE: /style/glados_lines.txt     # optional, made by learn.py
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ${STYLE_DIR:-./style}:/style:ro

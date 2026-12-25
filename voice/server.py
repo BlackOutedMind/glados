@@ -41,6 +41,8 @@ VOICE_FILE = "Portal_GLaDOS_v1_e782_s50000.safetensors"
 BERT_REPO = "microsoft/deberta-v3-large"
 BERT_REVISION = "64a8c8eab3e352a784c658aef62be1662607476f"
 
+STYLES = ["Neutral", "Standard", "Deep", "Light", "Standard_02"]
+
 STT_RATE = 16000
 CHUNK_BYTES = 8192
 
@@ -105,9 +107,9 @@ class Tts(Engine):
         del self.model
         bert_models.unload_model(Languages.EN)
 
-    def infer(self, text):
+    def infer(self, text, style=None):
         rate, audio = self.model.infer(
-            text, language=Languages.EN, style=self.style, length=self.length, line_split=False
+            text, language=Languages.EN, style=style if style in STYLES else self.style, length=self.length, line_split=False
         )
         return rate, audio.astype(np.int16).tobytes()
 
@@ -115,10 +117,10 @@ class Tts(Engine):
 class Stt(Engine):
     def __init__(self):
         super().__init__("STT")
-        self.model_name = env("WHISPER_MODEL", "small.en")
+        self.model_name = env("WHISPER_MODEL", "small")
         self.device = env("STT_DEVICE", "cpu")
         self.compute = env("WHISPER_COMPUTE_TYPE", "int8")
-        self.language = env("WHISPER_LANGUAGE", "en")  # "auto" detects it; needs a model without ".en"
+        self.language = env("WHISPER_LANGUAGE", "en")  # when the caller names none; "auto" detects it
 
     def load(self):
         self.model = WhisperModel(self.model_name, device=self.device, compute_type=self.compute)
@@ -126,11 +128,12 @@ class Stt(Engine):
     def unload(self):
         del self.model
 
-    def infer(self, pcm):
+    def infer(self, pcm, language=None):
+        language = (language or self.language).split("-")[0].lower()  # pt-BR is pt
         audio = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
         segments, _ = self.model.transcribe(
             audio,
-            language=None if self.language == "auto" else self.language,
+            language=None if language == "auto" else language,
             beam_size=1,
             vad_filter=True,  # without it Whisper invents words for silence
             condition_on_previous_text=False,
@@ -195,9 +198,11 @@ class TtsHandler(Handler):
             return True
         if await self.refuse_if_busy():
             return False
+        request = Synthesize.from_event(event)
+        style = request.voice.name if request.voice else None
         started = False
-        for sentence in sentences(clean(Synthesize.from_event(event).text)):
-            rate, pcm = await asyncio.to_thread(self.node.tts.run, sentence)
+        for sentence in sentences(clean(request.text)):
+            rate, pcm = await asyncio.to_thread(self.node.tts.run, sentence, style)
             if not started:
                 await self.write_event(AudioStart(rate=rate, width=2, channels=1).event())
                 started = True
@@ -219,7 +224,8 @@ class SttHandler(Handler):
         super().__init__(*args)
         self.reset()
 
-    def reset(self):
+    def reset(self, language=None):
+        self.language = language
         self.audio = bytearray()
         self.converter = AudioChunkConverter(rate=STT_RATE, width=2, channels=1)
 
@@ -227,11 +233,12 @@ class SttHandler(Handler):
         if Transcribe.is_type(event.type) or AudioStart.is_type(event.type):
             if await self.refuse_if_busy():
                 return False
-            self.reset()
+            # The language comes with Transcribe, the audio after it.
+            self.reset(Transcribe.from_event(event).language if Transcribe.is_type(event.type) else self.language)
         elif AudioChunk.is_type(event.type):
             self.audio += self.converter.convert(AudioChunk.from_event(event)).audio
         elif AudioStop.is_type(event.type):
-            text = await asyncio.to_thread(self.node.stt.run, bytes(self.audio)) if self.audio else ""
+            text = await asyncio.to_thread(self.node.stt.run, bytes(self.audio), self.language) if self.audio else ""
             self.reset()
             await self.write_event(Transcript(text=text).event())
         return True
@@ -239,15 +246,18 @@ class SttHandler(Handler):
 
 def tts_info():
     credit = Attribution(name="WarriorMama777", url=f"https://huggingface.co/{VOICE_REPO}")
-    voice = TtsVoice(name="glados", description="GLaDOS", attribution=credit, installed=True, version=None, languages=["en"])
+    voices = [
+        TtsVoice(name=name, description=text, attribution=credit, installed=True, version=None, languages=["en"])
+        for name, text in [("glados", "GLaDOS"), *((style, f"GLaDOS, {style}") for style in STYLES)]
+    ]
     return Info(tts=[TtsProgram(
-        name="glados-tts", description="GLaDOS speech", attribution=credit, installed=True, version=None, voices=[voice]
+        name="glados-tts", description="GLaDOS speech", attribution=credit, installed=True, version=None, voices=voices
     )])
 
 
 def stt_info(stt):
     credit = Attribution(name="SYSTRAN", url="https://github.com/SYSTRAN/faster-whisper")
-    languages = ["en"] if stt.language == "auto" else [stt.language]
+    languages = ["en"] if stt.model_name.endswith(".en") else ["en", "pt"]  # the ones offered; others work too
     model = AsrModel(name=stt.model_name, description=f"Whisper {stt.model_name}", attribution=credit,
                      installed=True, version=None, languages=languages)
     return Info(asr=[AsrProgram(

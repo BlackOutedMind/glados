@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+"""GLaDOS's front door, on the management server.
+
+Sends chat to a GPU host that is free and speech to one that can talk, and gives
+callers one address for both. It does no heavy work itself. Ports: 11434 (Ollama
+and OpenAI APIs) and 8765 (the same), 10200 (Wyoming speech), 10300 (Wyoming
+speech-to-text). Settings are environment variables, see README.md.
+"""
+
+import asyncio
+import json
+import logging
+import os
+import time
+from functools import partial
+from pathlib import Path
+
+import aiohttp
+from aiohttp import web
+from wyoming.server import AsyncServer
+
+import speech
+from persona import NAMES, Persona
+
+log = logging.getLogger("glados-orchestrator")
+
+CHAT_PATHS = {"/api/chat", "/api/generate", "/v1/chat/completions"}
+# There is no login here, so models can't be changed from the network.
+MANAGEMENT = ("/api/pull", "/api/push", "/api/create", "/api/copy", "/api/delete", "/api/blobs", "/node/")
+HOP_HEADERS = {"host", "connection", "keep-alive", "transfer-encoding", "upgrade", "content-length", "content-encoding",
+               "accept-encoding", "te", "trailer", "proxy-authorization", "proxy-authenticate"}
+WEB = Path(__file__).with_name("web")
+
+
+def names(value):
+    return [part.strip() for part in value.split(",") if part.strip()]
+
+
+class Node:
+    def __init__(self, name, host):
+        self.name, self.host = name, host
+        self.status = {}      # what its node service last said
+        self.seen = None      # when it last answered
+        self.up = self.tts = self.stt = False
+
+    @property
+    def free(self):
+        return self.up and bool(self.status.get("available"))
+
+
+class Orchestrator:
+    def __init__(self, env=os.environ):
+        get = lambda name, default: env.get(name) or default  # noqa: E731
+        self.nodes = {}
+        for item in names(get("NODES", "tesla=192.168.1.140,desktop=192.168.1.90")):
+            name, _, host = item.partition("=")
+            self.nodes[name] = Node(name, host)
+        self.llm_order = names(get("LLM_NODES", ",".join(self.nodes)))
+        self.voice_order = names(get("VOICE_NODES", "desktop,tesla"))
+        unknown = {*self.llm_order, *self.voice_order} - self.nodes.keys()
+        if unknown:
+            raise ValueError(f"Not in NODES: {', '.join(sorted(unknown))}")
+        self.model = get("LLM_MODEL", "gemma4:e4b-it-qat")
+        self.exact = set(names(get("EXACT_MODELS", "k2-horizon:7b")))
+        self.num_ctx = int(get("LLM_NUM_CTX", "8192"))
+        self.poll_seconds = float(get("POLL_SECONDS", "2"))
+        self.http_port = int(get("NODE_HTTP_PORT", "8766"))
+        self.tts_port = int(get("NODE_TTS_PORT", "10201"))
+        self.stt_port = int(get("NODE_STT_PORT", "10301"))
+        self.persona = Persona(get("PERSONA_DIR", "/app/persona"), get("STYLE_FILE", None),
+                               int(get("STYLE_MAX_LINES", "40")))
+        self.http = None
+
+    # What is free
+
+    async def poll(self, node):
+        async def port_open(port):
+            try:
+                _, writer = await asyncio.wait_for(asyncio.open_connection(node.host, port), 1.5)
+                writer.close()
+                return True
+            except (OSError, asyncio.TimeoutError):
+                return False
+
+        async def node_status():
+            try:
+                async with self.http.get(f"http://{node.host}:{self.http_port}/node/status",
+                                         timeout=aiohttp.ClientTimeout(total=1.5)) as r:
+                    return await r.json() if r.status == 200 else None
+            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+                return None
+
+        status, tts, stt = await asyncio.gather(node_status(), port_open(self.tts_port), port_open(self.stt_port))
+        was = (node.up, node.status.get("busy"), node.tts, node.stt)
+        node.up, node.status = status is not None, status or node.status
+        busy = node.up and node.status.get("busy")
+        node.tts, node.stt = tts and not busy, stt and not busy
+        if node.up:
+            node.seen = time.time()
+        now = (node.up, node.status.get("busy"), node.tts, node.stt)
+        if now != was:
+            log.info("%s: %s, voice %s, hearing %s", node.name,
+                     "down" if not node.up else busy or "free", *("on" if x else "off" for x in now[2:]))
+
+    async def watch(self):
+        while True:
+            results = await asyncio.gather(*map(self.poll, self.nodes.values()), return_exceptions=True)
+            for e in results:
+                if isinstance(e, Exception):
+                    log.error("Polling failed: %r", e)
+            await asyncio.sleep(self.poll_seconds)
+
+    def llm_nodes(self, exact_model=None):
+        """Every LLM node, best first: free, then busy or loading, then silent ones."""
+        def rank(node):
+            has_it = not exact_model or exact_model in node.status.get("models", [])
+            return (not has_it, 0 if node.free else 1 if node.up else 2)
+
+        return sorted((self.nodes[name] for name in self.llm_order), key=rank)
+
+    def tts_addresses(self):
+        return [(n.host, self.tts_port) for n in map(self.nodes.get, self.voice_order) if n.tts]
+
+    def stt_addresses(self):
+        return [(n.host, self.stt_port) for n in map(self.nodes.get, self.voice_order) if n.stt]
+
+    def status(self):
+        order = self.llm_nodes()
+        voice = [n.name for n in map(self.nodes.get, self.voice_order) if n.tts]
+        return {
+            "route_to": order[0].name if order and order[0].free else None,
+            "order": [n.name for n in order],
+            "llm_pool": self.llm_order,
+            "llm_model": self.model,
+            "voice": bool(voice),
+            "voice_to": voice[0] if voice else None,
+            "voice_pool": self.voice_order,
+            "nodes": {
+                n.name: {
+                    "up": n.up,
+                    "available": n.free,
+                    "voice": n.tts,
+                    "hearing": n.stt,
+                    "busy": n.status.get("busy"),
+                    "seen": n.seen,
+                    "model": n.status.get("model"),
+                    "switching_to": n.status.get("switching_to"),
+                } for n in self.nodes.values()
+            },
+        }
+
+    # Chat
+
+    def request_for(self, node, path, body, exact):
+        """The caller's request with the model and context size this node should use."""
+        body = dict(body)
+        if not exact:
+            body["model"] = node.status.get("model") or self.model
+        if path.startswith("/api/") and path in CHAT_PATHS:
+            # Another size would make Ollama reload the model for each caller.
+            body["options"] = {**(body.get("options") or {}), "num_ctx": self.num_ctx}
+        return json.dumps(body).encode()
+
+    async def forward(self, request, path=None, body=None):
+        """Pass a request to the first node that takes it and stream the answer back."""
+        path = path or request.path
+        raw = await request.read() if body is None else None
+        exact = None
+        if raw:
+            try:
+                body = json.loads(raw)
+            except ValueError:
+                body = None
+            body = body if isinstance(body, dict) and "model" in body else None
+        if body:
+            asked = str(body["model"])
+            if asked.lower() in NAMES:
+                if path in CHAT_PATHS:
+                    body = self.persona.apply(path, body, voice_on=bool(self.tts_addresses()))
+            elif asked in self.exact or request.headers.get("X-AI-Exact-Model") == "1" or "embed" in path:
+                exact = asked
+
+        headers = {k: v for k, v in request.headers.items() if k.lower() not in HOP_HEADERS}
+        problems = []
+        for node in self.llm_nodes(exact):
+            data = self.request_for(node, path, body, exact) if body else raw
+            url = f"http://{node.host}:{self.http_port}{path}" + (f"?{request.query_string}" if request.query_string else "")
+            try:
+                async with self.http.request(request.method, url, headers=headers, data=data) as upstream:
+                    if upstream.status == 503 and "X-Node-Busy" in upstream.headers:
+                        problems.append(f"{node.name}: {(await upstream.json())['error']}")
+                        continue
+                    kept = {k: v for k, v in upstream.headers.items() if k.lower() not in HOP_HEADERS}
+                    response = web.StreamResponse(status=upstream.status, headers={**kept, "X-AI-Node": node.name})
+                    await response.prepare(request)
+                    try:
+                        async for chunk in upstream.content.iter_any():
+                            await response.write(chunk)
+                    except aiohttp.ClientError as e:
+                        # Too late for another node. Cut the connection, so the caller sees it broke.
+                        log.warning("%s stopped halfway: %s", node.name, e)
+                        response.force_close()
+                        if request.transport:
+                            request.transport.close()
+                        return response
+                    await response.write_eof()
+                    return response
+            except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+                if request.transport is None or request.transport.is_closing():
+                    raise  # the caller hung up, not the node
+                problems.append(f"{node.name}: {e or type(e).__name__}")
+                log.warning("Chat: skipping %s", problems[-1])
+        return web.json_response({"error": "No machine can answer. " + "; ".join(problems)}, status=503)
+
+    async def first_json(self, path):
+        for node in self.llm_nodes():
+            try:
+                async with self.http.get(f"http://{node.host}:{self.http_port}{path}",
+                                         timeout=aiohttp.ClientTimeout(total=5)) as r:
+                    if r.status == 200:
+                        return await r.json(content_type=None)
+            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+                continue
+        return None
+
+
+ORCHESTRATOR = web.AppKey("orchestrator", Orchestrator)
+
+
+async def config(request):
+    return web.json_response({"llm_model": request.app[ORCHESTRATOR].model})
+
+
+async def status(request):
+    return web.json_response(request.app[ORCHESTRATOR].status())
+
+
+async def tags(request):
+    """Ollama's model list, with "glados" in it so that callers can pick her."""
+    o = request.app[ORCHESTRATOR]
+    found = await o.first_json("/api/tags") or {"models": []}
+    shared = next((m for m in found["models"] if m["name"] == o.model), {})
+    found["models"].insert(0, {**shared, "name": "glados:latest", "model": "glados:latest"})
+    return web.json_response(found)
+
+
+async def openai_models(request):
+    found = await request.app[ORCHESTRATOR].first_json("/v1/models") or {"object": "list", "data": []}
+    found["data"] = [{"id": "glados", "object": "model", "created": 0, "owned_by": "library"}, *(found.get("data") or [])]
+    return web.json_response(found)
+
+
+async def proxy(request):
+    if request.path.startswith(MANAGEMENT):
+        return web.json_response({"error": "Models are managed on the machine itself."}, status=403)
+    return await request.app[ORCHESTRATOR].forward(request)
+
+
+# A small web page to talk to her without Open WebUI
+
+async def page(_):
+    return web.FileResponse(WEB / "index.html")
+
+
+async def personas(_):
+    return web.json_response({"personas": [{"id": "glados", "name": "GLaDOS", "styles": speech.STYLES}]})
+
+
+async def ui_chat(request):
+    """One whole reply: {persona, messages} -> {reply, node}."""
+    o = request.app[ORCHESTRATOR]
+    try:
+        messages = [{"role": m["role"], "content": str(m["content"])} for m in (await request.json())["messages"][-20:]]
+    except (ValueError, KeyError, TypeError):
+        return web.json_response({"error": "Send JSON with 'messages'."}, status=400)
+    port = request.app[OWN_PORT]
+    async with o.http.post(f"http://127.0.0.1:{port}/api/chat",
+                           json={"model": "glados", "messages": messages, "stream": False}) as r:
+        answer = await r.json(content_type=None)
+        if r.status != 200:
+            return web.json_response({"error": answer.get("error", "No answer.")}, status=503)
+        return web.json_response({"reply": answer["message"]["content"], "node": r.headers.get("X-AI-Node")})
+
+
+OWN_PORT = web.AppKey("own_port", int)
+
+
+async def lifetime(app):
+    o = app[ORCHESTRATOR]
+    timeout = aiohttp.ClientTimeout(total=None, sock_connect=2)
+    async with aiohttp.ClientSession(timeout=timeout, headers={"Accept-Encoding": "identity"}) as o.http:
+        watch = asyncio.create_task(o.watch())
+        yield
+        watch.cancel()
+        await asyncio.gather(watch, return_exceptions=True)
+
+
+def make_app(orchestrator, own_port=11434):
+    app = web.Application(client_max_size=64 * 1024 * 1024)
+    app[ORCHESTRATOR], app[OWN_PORT] = orchestrator, own_port
+    app.cleanup_ctx.append(lifetime)
+    app.router.add_get("/orchestrator/config", config)
+    app.router.add_get("/orchestrator/status", status)
+    app.router.add_get("/api/tags", tags)
+    app.router.add_get("/v1/models", openai_models)
+    speech.add_routes(app, orchestrator.tts_addresses, orchestrator.stt_addresses)
+    app.router.add_get("/", page)
+    app.router.add_get("/ui/personas", personas)
+    app.router.add_post("/ui/chat", ui_chat)
+    app.router.add_route("*", "/{path:(api|v1|node)/.*}", proxy)
+    return app
+
+
+async def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    o = Orchestrator()
+    # Cancelling a handler when its caller hangs up is what stops the model generating.
+    runner = web.AppRunner(make_app(o), access_log=None, handler_cancellation=True)
+    await runner.setup()
+    for port in (11434, 8765):
+        await web.TCPSite(runner, port=port).start()
+    tts, stt = AsyncServer.from_uri("tcp://0.0.0.0:10200"), AsyncServer.from_uri("tcp://0.0.0.0:10300")
+    await tts.start(partial(speech.TtsServer, o.tts_addresses))
+    await stt.start(partial(speech.SttServer, o.stt_addresses))
+    log.info("Listening. Chat: %s. Voice: %s. Model: %s", ", ".join(o.llm_order), ", ".join(o.voice_order), o.model)
+    await asyncio.Event().wait()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

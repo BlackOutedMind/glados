@@ -25,11 +25,25 @@ SAY = {
 }
 
 
+# A tool call the model wrote out as text instead of making it.
+TOOL_TEXT = re.compile(r"<\|?tool_call|^\s*\{\s*\"(name|function|tool)\"\s*:|^\s*\w+_\w+\s*[({].*[)}]\s*$", re.MULTILINE)
+TOOL_TEXT_SPOKEN = "I seem to have recited machine code at you. Nothing actually happened. Ask me again."
+
+# *sighs* or (laughs) standing alone between sentences. "*really* bad" is emphasis and stays.
+STAGE_DIRECTION = re.compile(
+    r"(?:^|(?<=[.!?])\s+)(?:\*[a-z][^*\n]{0,39}\*|\([a-z][^()\n]{0,39}\)|\[[a-z][^\[\]\n]{0,39}\])(?=\s*(?:$|[A-Z\"]))",
+    re.MULTILINE,
+)
+
+
 def clean(text):
     """Drop markdown, links and emoji, and spell out symbols the model skips."""
+    if TOOL_TEXT.search(text):
+        return TOOL_TEXT_SPOKEN
     text = re.sub(r"```.*?(```|\Z)", " ", text, flags=re.DOTALL)        # code isn't for reading out
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)               # [label](url)
-    text = re.sub(r"https?://\S+", " ", text)
+    text = re.sub(r"https?://\S+?(?=[.,;:!?)]*(\s|$))", "a link", text)
+    text = STAGE_DIRECTION.sub(" ", text)
     text = re.sub(r"^\s*(#{1,6}|[-*+>]|\d+[.)])\s+", "", text, flags=re.MULTILINE)
     text = re.sub(r"\b(\d{1,2}):(\d{2})\b", _clock, text)
     # Versions and addresses: 192.168.1.90, v2.0.1

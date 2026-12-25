@@ -1,0 +1,294 @@
+"""Run with: python3 -m unittest discover tests
+
+Needs orchestrator/requirements.txt installed and is skipped without it.
+"""
+
+import importlib.util
+import io
+import os
+import sys
+import tempfile
+import unittest
+import wave
+from functools import partial
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+try:
+    from aiohttp import FormData, web
+    from aiohttp.test_utils import TestClient, TestServer
+    from wyoming.asr import Transcribe, Transcript
+    from wyoming.audio import AudioChunk, AudioStart, AudioStop
+    from wyoming.client import AsyncTcpClient
+    from wyoming.error import Error
+    from wyoming.server import AsyncEventHandler, AsyncServer
+    from wyoming.tts import Synthesize
+    import av  # noqa: F401
+except ImportError:
+    raise unittest.SkipTest("orchestrator/requirements.txt is not installed")
+
+sys.path.insert(0, str(ROOT / "orchestrator"))
+import persona  # noqa: E402
+import speech  # noqa: E402
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+orchestrator = load("orchestrator_server", ROOT / "orchestrator" / "server.py")
+node = load("node_server", ROOT / "node" / "server.py")
+
+
+class FakeVoice:
+    """A stand-in voice node that says 0.1s of silence and hears how many bytes it got, and in which language."""
+
+    def __init__(self, busy=False):
+        self.busy = busy
+        self.style = None
+
+    async def start(self, case):
+        voice = self
+
+        class Handler(AsyncEventHandler):
+            heard, language = 0, None
+
+            async def handle_event(self, event):
+                if voice.busy:
+                    await self.write_event(Error(text="This machine is busy: gaming", code="busy").event())
+                    return False
+                if Synthesize.is_type(event.type):
+                    asked = Synthesize.from_event(event).voice
+                    voice.style = asked and asked.name
+                    await self.write_event(AudioStart(rate=44100, width=2, channels=1).event())
+                    await self.write_event(AudioChunk(rate=44100, width=2, channels=1, audio=b"\0\0" * 4410).event())
+                    await self.write_event(AudioStop().event())
+                elif Transcribe.is_type(event.type):
+                    self.language = Transcribe.from_event(event).language
+                elif AudioChunk.is_type(event.type):
+                    self.heard += len(AudioChunk.from_event(event).audio)
+                elif AudioStop.is_type(event.type):
+                    await self.write_event(Transcript(text=f"{self.heard} {self.language}").event())
+                return True
+
+        server = AsyncServer.from_uri("tcp://127.0.0.1:0")
+        await server.start(Handler)
+        case.addAsyncCleanup(server.stop)
+        return "127.0.0.1", server._server.sockets[0].getsockname()[1]
+
+
+class Speech(unittest.IsolatedAsyncioTestCase):
+    async def client(self, *addresses):
+        app = web.Application()
+        speech.add_routes(app, lambda: list(addresses), lambda: list(addresses))
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        return client
+
+    async def test_skips_dead_and_busy_nodes(self):
+        good = FakeVoice()
+        client = await self.client(("127.0.0.1", 1), await FakeVoice(busy=True).start(self), await good.start(self))
+        response = await client.post("/v1/audio/speech", json={"input": "Hello.", "voice": "Deep"})
+        self.assertEqual(response.status, 200)
+        self.assertEqual(good.style, "Deep")
+        with wave.open(io.BytesIO(await response.read())) as w:
+            self.assertEqual((w.getframerate(), w.getnframes()), (44100, 4410))
+        self.assertEqual((await client.get("/ui/tts?text=Hi&style=nonsense")).status, 200)
+        self.assertIsNone(good.style)
+
+    async def test_offline_says_why(self):
+        for client in (await self.client(await FakeVoice(busy=True).start(self)), await self.client()):
+            response = await client.post("/v1/audio/speech", json={"input": "Hello."})
+            self.assertEqual((response.status, response.headers["X-Voice-Offline"]), (503, "1"))
+            self.assertIs((await response.json())["voice"], False)
+
+    async def test_transcription_resamples_and_passes_the_language(self):
+        client = await self.client(await FakeVoice().start(self))
+        out = io.BytesIO()
+        with wave.open(out, "wb") as w:
+            w.setnchannels(2)
+            w.setsampwidth(2)
+            w.setframerate(48000)
+            w.writeframes(b"\0" * 4 * 48000)
+        form = FormData()
+        form.add_field("file", out.getvalue(), filename="a.wav")
+        form.add_field("language", "pt")
+        response = await client.post("/v1/audio/transcriptions", data=form)
+        heard, language = (await response.json())["text"].split()
+        self.assertAlmostEqual(int(heard), 32000, delta=100)
+        self.assertEqual(language, "pt")
+
+    async def test_bad_requests(self):
+        client = await self.client(await FakeVoice().start(self))
+        self.assertEqual((await client.post("/v1/audio/speech", json={"input": " "})).status, 400)
+        self.assertEqual((await client.post("/v1/audio/speech", data="x")).status, 400)
+        form = FormData()
+        form.add_field("file", b"not audio", filename="a.wav")
+        self.assertEqual((await client.post("/v1/audio/transcriptions", data=form)).status, 400)
+
+    async def wyoming(self, handler, addresses, *events):
+        server = AsyncServer.from_uri("tcp://127.0.0.1:0")
+        await server.start(partial(handler, lambda: addresses))
+        self.addAsyncCleanup(server.stop)
+        client = AsyncTcpClient("127.0.0.1", server._server.sockets[0].getsockname()[1])
+        await client.connect()
+        self.addAsyncCleanup(client.disconnect)
+        for event in events:
+            await client.write_event(event)
+        return client
+
+    async def test_wyoming_speech_is_silent_when_offline(self):
+        client = await self.wyoming(speech.TtsServer, [], Synthesize(text="Hello.").event())
+        audio = b""
+        while not AudioStop.is_type((event := await client.read_event()).type):
+            if AudioChunk.is_type(event.type):
+                audio += AudioChunk.from_event(event).audio
+        self.assertEqual(audio, b"\0\0" * 4410)
+
+    async def test_wyoming_hearing(self):
+        fmt = {"rate": 16000, "width": 2, "channels": 1}
+        events = [Transcribe(language="pt").event(), AudioStart(**fmt).event(),
+                  AudioChunk(audio=b"\0" * 3200, **fmt).event(), AudioStop().event()]
+        client = await self.wyoming(speech.SttServer, [await FakeVoice().start(self)], *events)
+        self.assertEqual(Transcript.from_event(await client.read_event()).text, "3200 pt")
+        client = await self.wyoming(speech.SttServer, [], *events)
+        self.assertEqual(Error.from_event(await client.read_event()).code, "voice-offline")
+
+
+class FakeOllama:
+    def __init__(self, models):
+        self.models, self.requests, self.loaded = list(models), [], []
+
+    async def start(self, case):
+        app = web.Application()
+
+        async def tags(_):
+            return web.json_response({"models": [{"name": m} for m in self.models]})
+
+        async def ps(_):
+            return web.json_response({"models": [{"name": m} for m in self.loaded]})
+
+        async def pull(request):
+            self.models.append((await request.json())["model"])
+            return web.Response(text='{"status": "pulling"}\n{"status": "success"}\n')
+
+        async def generate(request):
+            body = await request.json()
+            if body.get("keep_alive") == 0:
+                self.loaded.remove(body["model"])
+            elif body["model"] not in self.loaded:
+                self.loaded.append(body["model"])
+            return web.json_response({"done": True})
+
+        async def chat(request):
+            self.requests.append(await request.json())
+            return web.json_response({"message": {"role": "assistant", "content": "Oh. It's you."}})
+
+        app.router.add_get("/api/tags", tags)
+        app.router.add_get("/api/ps", ps)
+        app.router.add_post("/api/pull", pull)
+        app.router.add_post("/api/generate", generate)
+        app.router.add_post("/api/chat", chat)
+        app.router.add_post("/v1/chat/completions", chat)
+        server = TestServer(app)
+        await server.start_server()
+        case.addAsyncCleanup(server.close)
+        return str(server.make_url("")).rstrip("/")
+
+
+class Chat(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.ollama = FakeOllama(["gemma4:e4b-it-qat", "k2-horizon:7b"])
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.busy_file = Path(self.folder.name) / "busy"
+        os.environ.update(OLLAMA_URL=await self.ollama.start(self), BUSY_FILE=str(self.busy_file), WARMUP="1",
+                          NODE_NAME="tesla")
+        self.node = node.Node()
+        server = TestServer(node.make_app(self.node))
+        await server.start_server()
+        self.addAsyncCleanup(server.close)
+        self.node_client = TestClient(server)
+        self.addAsyncCleanup(self.node_client.close)
+        self.o = orchestrator.Orchestrator({
+            "NODES": "dead=127.0.0.2,tesla=127.0.0.1", "VOICE_NODES": "tesla", "NODE_HTTP_PORT": str(server.port),
+            "NODE_TTS_PORT": "1", "NODE_STT_PORT": "1", "PERSONA_DIR": str(ROOT / "persona"), "POLL_SECONDS": "0.05"})
+        app_server = TestServer(orchestrator.make_app(self.o))
+        self.client = TestClient(app_server)
+        await self.client.start_server()
+        self.addAsyncCleanup(self.client.close)
+        await self.until(lambda: self.o.nodes["tesla"].free)
+
+    async def until(self, check):
+        import asyncio
+        for _ in range(200):
+            if check():
+                return
+            await asyncio.sleep(0.05)
+        self.fail("it never happened")
+
+    async def test_her_personality_is_added_for_glados_only(self):
+        hello = [{"role": "system", "content": "Lights: kitchen."}, {"role": "user", "content": "Hi"}]
+        r = await self.client.post("/api/chat", json={"model": "glados", "messages": hello, "options": {"num_ctx": 99}})
+        self.assertEqual((r.status, r.headers["X-AI-Node"]), (200, "tesla"))
+        sent = self.ollama.requests[-1]
+        self.assertEqual(sent["model"], "gemma4:e4b-it-qat")
+        self.assertEqual(sent["options"]["num_ctx"], 8192)
+        self.assertIs(sent["think"], False)
+        self.assertEqual([m["role"] for m in sent["messages"]], ["system", "user"])
+        self.assertTrue(sent["messages"][0]["content"].startswith("You are GLaDOS"))
+        self.assertTrue(sent["messages"][0]["content"].endswith("Lights: kitchen."))
+        self.assertIn(persona.VOICE_OFF_NOTE, sent["messages"][0]["content"])
+
+        await self.client.post("/api/chat", json={"model": "gemma4:e4b-it-qat", "messages": hello})
+        self.assertEqual(self.ollama.requests[-1]["messages"], hello)
+
+    async def test_models(self):
+        for asked, used in {"something-else": "gemma4:e4b-it-qat", "k2-horizon:7b": "k2-horizon:7b"}.items():
+            await self.client.post("/v1/chat/completions", json={"model": asked, "messages": []})
+            self.assertEqual(self.ollama.requests[-1]["model"], used)
+        listed = [m["name"] for m in (await (await self.client.get("/api/tags")).json())["models"]]
+        self.assertEqual(listed, ["glados:latest", "gemma4:e4b-it-qat", "k2-horizon:7b"])
+
+    async def test_nobody_can_delete_models(self):
+        for client in (self.client, self.node_client):
+            for method, path in (("DELETE", "/api/delete"), ("POST", "/api/pull"), ("POST", "/api/create")):
+                self.assertEqual((await client.request(method, path, json={"model": "x"})).status, 403)
+
+    async def test_busy_machine_unloads_and_refuses(self):
+        await self.until(lambda: self.ollama.loaded)
+        self.busy_file.write_text("desktop unlocked\n")
+        await self.until(lambda: not self.ollama.loaded)
+        r = await self.client.post("/api/chat", json={"model": "glados", "messages": [{"role": "user", "content": "Hi"}]})
+        self.assertEqual(r.status, 503)
+        self.assertIn("desktop unlocked", (await r.json())["error"])
+        status = await (await self.client.get("/orchestrator/status")).json()
+        self.assertIsNone(status["route_to"])
+        self.assertEqual(status["nodes"]["tesla"]["busy"], "desktop unlocked")
+        self.busy_file.unlink()
+        await self.until(lambda: self.ollama.loaded and self.o.nodes["tesla"].free)
+
+    async def test_new_model_is_downloaded_then_used(self):
+        self.node.wanted = "new:1b"
+        await self.until(lambda: self.node.model == "new:1b")
+        await self.until(lambda: self.o.nodes["tesla"].status["model"] == "new:1b")
+        await self.client.post("/api/chat", json={"model": "glados", "messages": [{"role": "user", "content": "Hi"}]})
+        self.assertEqual(self.ollama.requests[-1]["model"], "new:1b")
+
+
+class StyleLines(unittest.TestCase):
+    def test_spread(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".txt") as f:
+            f.write("\n".join(f"line {i}" for i in range(100)))
+            f.flush()
+            self.assertEqual(persona.read_lines(f.name, 4), ["line 0", "line 25", "line 50", "line 75"])
+        self.assertEqual(persona.read_lines("/nowhere", 4), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
