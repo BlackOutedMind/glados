@@ -45,4 +45,6 @@ Only admins can use them until you give others access to the two connections in 
 
 Measured on a CPU at 8192 tokens of context: K2-Horizon about 7.1 GB, Gemma about 6.1 GB. Each should fit an 8 GB card alone, not both together, so a change of model means a reload.
 
-For 16384 tokens, set `LLM_NUM_CTX` in both `node/.env` and `orchestrator/.env`, and `OLLAMA_KV_CACHE_TYPE=q8_0` on Ollama. By calculation that fits K2-Horizon; it is untested.
+The orchestrator gives Gemma 12288 tokens, whatever is set in `chat.toml`. That takes about 70 MB more. K2-Horizon stays at 8192.
+
+For K2-Horizon at 16384 tokens, set `EXACT_NUM_CTX` in `orchestrator/.env`, and `OLLAMA_KV_CACHE_TYPE=q8_0` on Ollama. By calculation that fits K2-Horizon; it is untested.

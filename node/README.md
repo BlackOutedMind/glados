@@ -54,7 +54,7 @@ On the desktop, `hosts/desktop/ai-node-busy.nix` writes the file that says it is
 | `OLLAMA_DIR` | a new volume | Where the models are |
 | `OLLAMA_VERSION` | `0.40.25` | |
 | `ORCHESTRATOR_URL` | `http://192.168.1.110:11434` | Where it learns the shared model |
-| `LLM_NUM_CTX` | `8192` | Same as the orchestrator's |
+| `LLM_NUM_CTX` | `12288` | Same as the orchestrator's |
 | `OLLAMA_KEEP_ALIVE` | `30m` | How long an unused model stays loaded. `5m` on the machine that speaks first |
 | `WARMUP` | `1` | Load the model as soon as the machine is free. `0` on the machine that speaks first |
 | `AI_NODE_DIR` | `/var/lib/ai-node` | Folder of the busy file |

@@ -7,7 +7,7 @@ services:
     restart: unless-stopped
     gpus: all
     environment:
-      OLLAMA_CONTEXT_LENGTH: ${LLM_NUM_CTX:-8192}
+      OLLAMA_CONTEXT_LENGTH: ${LLM_NUM_CTX:-12288}
       OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-30m}
       # One model and one answer at a time is what fits in 8 GB.
       OLLAMA_MAX_LOADED_MODELS: 1
@@ -26,7 +26,7 @@ services:
     environment:
       NODE_NAME: ${NODE_NAME:?Set NODE_NAME in node/.env, as in the orchestrator's NODES}
       ORCHESTRATOR_URL: ${ORCHESTRATOR_URL:-http://192.168.1.110:11434}
-      LLM_NUM_CTX: ${LLM_NUM_CTX:-8192}
+      LLM_NUM_CTX: ${LLM_NUM_CTX:-12288}
       WARMUP: ${WARMUP:-1}      # 0 on the machine that speaks first, see README.md
     volumes:
       - ${AI_NODE_DIR:-/var/lib/ai-node}:/run/ai-node:ro     # the busy file, desktop only

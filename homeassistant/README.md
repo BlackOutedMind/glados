@@ -10,6 +10,12 @@ Makes her the voice assistant, and gives her the to-do lists, music, the weather
 
 Her personality comes with the model. `prompt.md` only says what she can do here. The orchestrator uses the same context size for everyone, whatever is set here.
 
+### Lights
+
+- Put the lights and the phone or speaker she listens through in the same area. "Lights off" means the area she hears you in, and an area without lights fails.
+- Avoid two areas with nearly the same name, and delete empty ones.
+- Home Assistant only finds a light by its exact name or alias, so add what you call it as an alias.
+
 ## "Hey GLaDOS" on a phone
 
 [Ava](https://github.com/brownard/Ava), an Android app, listens on the phone and sends sound to Home Assistant only after the wake word. Needs Android 8 or newer and a phone that stays plugged in.

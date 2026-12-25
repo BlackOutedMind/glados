@@ -32,12 +32,32 @@ CHAT_PATHS = {"/api/chat", "/api/generate", "/v1/chat/completions"}
 MANAGEMENT = ("/api/pull", "/api/push", "/api/create", "/api/copy", "/api/delete", "/api/blobs", "/node/")
 HOP_HEADERS = {"host", "connection", "keep-alive", "transfer-encoding", "upgrade", "content-length", "content-encoding",
                "accept-encoding", "te", "trailer", "proxy-authorization", "proxy-authenticate"}
+ROOM_TO_ANSWER = 1024       # tokens. Without them a tool call is cut off halfway, and nothing happens
+LETTERS_PER_TOKEN = 3.5     # Gemma's are 3.9 to 4.1 in English. Less is on the safe side
+GIVE_ARGUMENTS = "You only named that tool. Give the arguments that carry out my last request, as JSON."
 KEEP_LOADED = datetime.timedelta(minutes=15)   # renewed for as long as a usual hour lasts
 WEB = Path(__file__).with_name("web")
 
 
 def names(value):
     return [part.strip() for part in value.split(",") if part.strip()]
+
+
+def forget(messages, tools, num_ctx):
+    """The messages without the oldest turns, so that there is room to answer. What the person said last always stays."""
+    def size(part):
+        return len(json.dumps(part, ensure_ascii=False)) if part else 0
+
+    def weight(message):
+        return len(str(message.get("content") or "")) + size(message.get("tool_calls")) + 20
+
+    room = (num_ctx - ROOM_TO_ANSWER) * LETTERS_PER_TOKEN - size(tools)
+    starts = [i for i, m in enumerate(messages) if m.get("role") == "user"]
+    for start in starts or [0]:
+        kept = [m for i, m in enumerate(messages) if i >= start or m.get("role") == "system"]
+        if sum(map(weight, kept)) <= room:
+            break
+    return kept if starts and start != starts[0] else messages
 
 
 class Node:
@@ -66,7 +86,8 @@ class Orchestrator:
             raise ValueError(f"Not in NODES: {', '.join(sorted(unknown))}")
         self.model = get("LLM_MODEL", "gemma4:e4b-it-qat")
         self.exact = set(names(get("EXACT_MODELS", "k2-horizon:7b")))
-        self.num_ctx = int(get("LLM_NUM_CTX", "8192"))
+        self.num_ctx = int(get("LLM_NUM_CTX", "12288"))
+        self.exact_num_ctx = int(get("EXACT_NUM_CTX", "8192"))
         self.poll_seconds = float(get("POLL_SECONDS", "2"))
         self.http_port = int(get("NODE_HTTP_PORT", "8766"))
         self.tts_port = int(get("NODE_TTS_PORT", "10201"))
@@ -205,8 +226,35 @@ class Orchestrator:
             body["model"] = node.status.get("model") or self.model
         if path.startswith("/api/") and path in CHAT_PATHS:
             # Another size would make Ollama reload the model for each caller.
-            body["options"] = {**(body.get("options") or {}), "num_ctx": self.num_ctx}
+            num_ctx = self.exact_num_ctx if exact else self.num_ctx
+            body["options"] = {**(body.get("options") or {}), "num_ctx": num_ctx}
+            if path == "/api/chat" and all(isinstance(m, dict) for m in body.get("messages") or []):
+                body["messages"] = forget(body.get("messages") or [], body.get("tools"), num_ctx)
         return json.dumps(body).encode()
+
+    async def arguments(self, node, body, exact, name):
+        """What she wanted from a tool that she only named. The answer has to fit the tool, so it can't turn into talk again."""
+        tool = next(t["function"] for t in body["tools"] if t.get("function", {}).get("name") == name)
+        schema = dict(tool.get("parameters") or {})
+        # Asked this way she fills in every field she sees, and lights have no device class.
+        schema["properties"] = {k: v for k, v in (schema.get("properties") or {}).items() if k != "device_class"}
+        # Her last two turns are enough, and quicker to read than a long talk.
+        messages = body["messages"]
+        recent = [i for i, m in enumerate(messages) if m.get("role") == "user"][-2:][:1] or [0]
+        messages = [m for i, m in enumerate(messages) if i >= recent[0] or m.get("role") == "system"]
+        options = {**(body.get("options") or {}), "num_predict": 200}
+        again = {**body, "stream": False, "format": schema, "options": options, "messages": [
+            *messages, {"role": "assistant", "content": name}, {"role": "user", "content": GIVE_ARGUMENTS}]}
+        try:
+            async with self.http.post(f"http://{node.host}:{self.http_port}/api/chat",
+                                      data=self.request_for(node, "/api/chat", again, exact),
+                                      headers={"Content-Type": "application/json"}, timeout=aiohttp.ClientTimeout(total=60)) as r:
+                r.raise_for_status()
+                found = json.loads((await r.json(content_type=None))["message"]["content"])
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, KeyError, TypeError) as e:
+            log.warning("Could not ask for the arguments of %s: %s", name, e or type(e).__name__)
+            return None
+        return {k: v for k, v in found.items() if v not in (None, "", [])} if isinstance(found, dict) else None
 
     async def forward(self, request):
         """Pass a request to the first node that takes it and stream the answer back."""
@@ -233,6 +281,8 @@ class Orchestrator:
         problems = []
         for node in self.llm_nodes(exact):
             data = self.request_for(node, path, body, exact) if body else raw
+            if offer:
+                offer.ask = partial(self.arguments, node, body, exact)
             url = f"http://{node.host}:{self.http_port}{path}" + (f"?{request.query_string}" if request.query_string else "")
             try:
                 async with self.http.request(request.method, url, headers=headers, data=data) as upstream:
@@ -243,7 +293,7 @@ class Orchestrator:
                     kept["X-AI-Node"] = node.name
                     if offer and upstream.status == 200 and body.get("stream") is False:
                         kept.pop("Content-Type", None)
-                        answer = toolcalls.fix_whole(await upstream.json(content_type=None), offer)
+                        answer = await toolcalls.fix_whole(await upstream.json(content_type=None), offer)
                         return web.json_response(answer, headers=kept)
                     response = web.StreamResponse(status=upstream.status, headers=kept)
                     await response.prepare(request)
