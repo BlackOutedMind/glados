@@ -25,8 +25,8 @@ log = logging.getLogger("glados-orchestrator")
 
 CONNECT_SECONDS = 2
 ANSWER_SECONDS = 120
-FIRST_SOUND_SECONDS = 15   # then the next machine gets the text; the last one has ANSWER_SECONDS
-AVOID_SECONDS = 300        # how long a machine that was too slow is only used when no other is left
+FIRST_SOUND_SECONDS = 30   # the desktop needs 12 when it loads its voice first; the last machine has ANSWER_SECONDS
+AVOID_SECONDS = 600        # how long a machine that was too slow is only used when no other is left
 STT_RATE = 16000
 STYLES = ["Neutral", "Standard", "Deep", "Light", "Standard_02"]  # as in voice/server.py
 VOICES = [("glados", "GLaDOS"), *((style, f"GLaDOS, {style}") for style in STYLES)]

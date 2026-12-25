@@ -25,7 +25,7 @@ python3 benchmark.py http://localhost:11434
 ## What it does
 
 - **Chat** goes to the first free machine in `LLM_NODES`. If one is busy, off or doesn't answer, the next one gets it.
-- **Speech** goes to the first machine in `VOICE_NODES` whose voice is running. If that one says nothing for 15 seconds, the next one gets the text, and the slow one comes last for 5 minutes. With none, callers get status 503 with `X-Voice-Offline: 1`.
+- **Speech** goes to the first machine in `VOICE_NODES` whose voice is running. If that one says nothing for 30 seconds, the next one gets the text, and the slow one comes last for 10 minutes. With none, callers get status 503 with `X-Voice-Offline: 1`.
 - **Models:** `glados` adds her personality to the shared model. Names in `EXACT_MODELS` are used as they are. Any other name gets the shared model, so one caller can't push another's model out of GPU memory. The header `X-AI-Exact-Model: 1` overrides that.
 - **A new `LLM_MODEL`** is downloaded by each machine while the old one keeps answering.
 - **Written-out tool calls:** Gemma sometimes writes `add_todo{item: "milk"}` as text and then claims it's done. On `/api/chat` this is turned into a real tool call. If the call was already made, only the text is removed, so nothing runs twice.
