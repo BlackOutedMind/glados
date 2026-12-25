@@ -27,7 +27,7 @@ services:
       NODE_NAME: ${NODE_NAME:?Set NODE_NAME in node/.env, as in the orchestrator's NODES}
       ORCHESTRATOR_URL: ${ORCHESTRATOR_URL:-http://192.168.1.110:11434}
       LLM_NUM_CTX: ${LLM_NUM_CTX:-8192}
-      WARMUP: ${WARMUP:-1}
+      WARMUP: ${WARMUP:-1}      # 0 on the machine that speaks first, see README.md
     volumes:
       - ${AI_NODE_DIR:-/var/lib/ai-node}:/run/ai-node:ro     # the busy file, desktop only
 

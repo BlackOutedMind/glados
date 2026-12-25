@@ -15,6 +15,15 @@ In this folder:
 
    Without `OLLAMA_DIR`, models go into a Docker volume. They take 12 GB or more, so set it if `/var/lib/docker` is short on space (`df -h /var/lib/docker`).
 
+   On a machine that comes first in the orchestrator's `VOICE_NODES` and runs the voice on its GPU (by default the desktop), also add:
+
+   ```bash
+   WARMUP=0                   # don't load the chat model until it is needed
+   OLLAMA_KEEP_ALIVE=5m       # and free the GPU soon after
+   ```
+
+   8 GB is too little for the chat model and a fast voice together. On an RTX 5050, a 7 s line took 13 to 22 s with the model loaded and 0.25 s without. The machine still answers chats when the other one can't.
+
 2. Start it:
 
    ```bash
@@ -46,6 +55,6 @@ On the desktop, `hosts/desktop/ai-node-busy.nix` writes the file that says it is
 | `OLLAMA_VERSION` | `0.40.25` | |
 | `ORCHESTRATOR_URL` | `http://192.168.1.110:11434` | Where it learns the shared model |
 | `LLM_NUM_CTX` | `8192` | Same as the orchestrator's |
-| `OLLAMA_KEEP_ALIVE` | `30m` | How long an unused model stays loaded |
-| `WARMUP` | `1` | Load the model as soon as the machine is free |
+| `OLLAMA_KEEP_ALIVE` | `30m` | How long an unused model stays loaded. `5m` on the machine that speaks first |
+| `WARMUP` | `1` | Load the model as soon as the machine is free. `0` on the machine that speaks first |
 | `AI_NODE_DIR` | `/var/lib/ai-node` | Folder of the busy file |
