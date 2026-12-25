@@ -3,6 +3,7 @@
 Needs music/requirements.txt installed and is skipped without it. Spotify, Home Assistant and YouTube are stand-ins.
 """
 
+import asyncio
 import importlib.util
 import logging
 import sys
@@ -69,6 +70,7 @@ class Service(unittest.IsolatedAsyncioTestCase):
         (folder / "music" / "GLaDOS - Still Alive.mp3").write_bytes(b"la la la")
         self.calls = []
         self.playing = {}
+        self.login, self.refreshed_with = {"access_token": "t", "expires_in": 3600}, []
         self.devices = [{"id": "avr", "name": "Home Theater", "type": "AVR"}]
         fake = web.Application()
 
@@ -77,7 +79,8 @@ class Service(unittest.IsolatedAsyncioTestCase):
             path = request.path
             self.calls.append((request.method, path, body, dict(request.query)))
             if path == "/token":
-                return web.json_response({"access_token": "t", "expires_in": 3600})
+                self.refreshed_with.append((await request.post())["refresh_token"])
+                return web.json_response(self.login, status=400 if "error" in self.login else 200)
             if path == "/v1/me/player/devices":
                 return web.json_response({"devices": self.devices})
             if path == "/v1/me/player" and request.method == "GET":
@@ -177,6 +180,26 @@ class Service(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.post("/stop"))["message"], "Stopped the receiver.")
         self.playing["device"] = {"name": "Home Theater", "type": "AVR"}
         self.assertEqual((await self.post("/stop_music"))["result"], "Stopped Spotify and the receiver.")
+
+    async def test_spotify_replaces_the_login(self):
+        spotify = self.music.spotify
+        self.login["refresh_token"] = "newer"
+        await asyncio.gather(spotify.liked(), spotify.liked())
+        self.assertEqual(self.refreshed_with, ["c"])                    # once, though two asked
+        self.assertEqual(spotify.file.stat().st_mode & 0o777, 0o600)
+
+        def restarted(token):
+            return players.Spotify("a", "b", token, spotify.file).refresh_token
+
+        self.assertEqual(restarted("c"), "newer")
+        self.assertEqual(restarted("signed in again"), "signed in again")
+        spotify.file.write_text("{broken")
+        self.assertEqual(restarted("c"), "c")
+
+    async def test_spotify_login_expired(self):
+        self.login = {"error": "invalid_grant", "error_description": "Refresh token expired"}
+        with self.assertRaisesRegex(players.PlayerError, "sign in to Spotify again"):
+            await self.music.spotify.liked()
 
 
 if __name__ == "__main__":

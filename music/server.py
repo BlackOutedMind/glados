@@ -73,7 +73,8 @@ class Music:
         self.longest, self.suffix = float(get("MUSIC_MAX_MINUTES", "15")), get("DOWNLOAD_SEARCH_SUFFIX", "audio")
         self.link_hours = float(get("FILE_LINK_HOURS", "12"))
         self.links = {}    # key: (path, when it stops working)
-        self.spotify = Spotify(get("SPOTIFY_CLIENT_ID"), get("SPOTIFY_CLIENT_SECRET"), get("SPOTIFY_REFRESH_TOKEN"))
+        self.spotify = Spotify(get("SPOTIFY_CLIENT_ID"), get("SPOTIFY_CLIENT_SECRET"), get("SPOTIFY_REFRESH_TOKEN"),
+                               data / "spotify.json")
         self.ha = HomeAssistant(get("HA_URL"), get("HA_TOKEN"))
         self.home = Home(
             self.spotify, self.ha, get("SPOTIFY_AVR_DEVICE", "Home Theater"), get("AVR_ENTITY"), get("HEOS_ENTITY"),

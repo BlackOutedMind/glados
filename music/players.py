@@ -1,10 +1,14 @@
 """Playing at home: Spotify's Web API and the receiver through Home Assistant."""
 
 import asyncio
+import hashlib
+import json
 import logging
+import os
 import random
 import re
 import time
+from pathlib import Path
 
 import aiohttp
 
@@ -21,25 +25,57 @@ class Spotify:
     API = "https://api.spotify.com/v1"
     ACCOUNTS = "https://accounts.spotify.com/api/token"
 
-    def __init__(self, client_id, secret, refresh_token):
+    def __init__(self, client_id, secret, refresh_token, file):
+        """`file` keeps a newer refresh token, for when Spotify replaces the one from the settings."""
         self.login = aiohttp.BasicAuth(client_id, secret) if client_id else None
-        self.refresh_token = refresh_token
+        self.file, self.signed_in = Path(file), hashlib.sha256(refresh_token.encode()).hexdigest()
+        self.refresh_token = self._saved() or refresh_token
         self.token, self.expires = None, 0
+        self.refreshing = asyncio.Lock()   # using a token twice could fail once it's replaced
         self.http = None
 
     @property
     def configured(self):
         return bool(self.login and self.refresh_token)
 
+    def _saved(self):
+        """The newer token, unless someone has signed in again since: then the settings are newer."""
+        try:
+            saved = json.loads(self.file.read_text())
+            return saved["token"] if saved["signed_in"] == self.signed_in else None
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            log.warning("Can't read %s: %s", self.file, type(e).__name__)
+            return None
+
+    def _save(self, token):
+        self.refresh_token = token
+        temp = self.file.with_name(self.file.name + ".new")
+        try:
+            temp.unlink(missing_ok=True)
+            with open(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+                json.dump({"signed_in": self.signed_in, "token": token}, f)
+            os.replace(temp, self.file)
+        except OSError as e:
+            log.error("Spotify replaced its login, and it can't be saved. After a restart, sign in again. %s", e)
+
     async def _access(self):
+        async with self.refreshing:
+            return await self._refreshed()
+
+    async def _refreshed(self):
         if time.monotonic() > self.expires:
             data = {"grant_type": "refresh_token", "refresh_token": self.refresh_token}
             async with self.http.post(self.ACCOUNTS, data=data, auth=self.login, timeout=TIMEOUT) as r:
                 answer = await r.json(content_type=None)
                 if r.status != 200:
+                    if answer.get("error") == "invalid_grant":
+                        raise PlayerError("The Spotify login has expired or was withdrawn. Someone has to sign in to Spotify again.")
                     raise PlayerError(f"Spotify refused the login: {answer.get('error_description') or answer.get('error')}")
             self.token, self.expires = answer["access_token"], time.monotonic() + answer["expires_in"] - 60
-            self.refresh_token = answer.get("refresh_token") or self.refresh_token
+            if answer.get("refresh_token") not in (None, "", self.refresh_token):
+                self._save(answer["refresh_token"])
         return self.token
 
     async def call(self, method, path, body=None, **params):

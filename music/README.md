@@ -44,6 +44,8 @@ Without the Spotify or Home Assistant lines the rest still works, and she says w
 
 **Spotify** needs Premium and an app from [developer.spotify.com](https://developer.spotify.com/dashboard). The refresh token needs the scopes `user-read-playback-state user-modify-playback-state user-library-read`.
 
+A Spotify login [lasts 180 days](https://developer.spotify.com/documentation/web-api/tutorials/refreshing-tokens), however often it's used. After that she says that someone has to sign in again: get a new refresh token, put it in `.env` and run `docker compose up -d`. If Spotify replaces the token earlier, the new one is kept in `data/spotify.json`, so keep that folder private. A new sign-in in `.env` always goes first.
+
 ## API
 
 `POST /play {query, source, requester, device}` and `POST /stop` answer `{ok, action, title, message}`, plus `url` for `source: "discord"`. They need `Authorization: Bearer <MUSIC_TOKEN>`. `POST /rescan` reads the library again; that also happens every 6 hours.
