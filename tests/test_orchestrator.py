@@ -3,6 +3,7 @@
 Needs orchestrator/requirements.txt installed and is skipped without it.
 """
 
+import asyncio
 import datetime
 import importlib.util
 import io
@@ -11,6 +12,7 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import wave
 from functools import partial
 from pathlib import Path
@@ -51,8 +53,9 @@ node = load("node_server", ROOT / "node" / "server.py")
 class FakeVoice:
     """A stand-in voice node that says 0.1s of silence and hears how many bytes it got, and in which language."""
 
-    def __init__(self, busy=False):
-        self.busy = busy
+    def __init__(self, busy=False, delay=0):
+        self.busy, self.delay = busy, delay
+        self.asked = 0
         self.style = None
 
     async def start(self, case):
@@ -68,6 +71,8 @@ class FakeVoice:
                 if Synthesize.is_type(event.type):
                     asked = Synthesize.from_event(event).voice
                     voice.style = asked and asked.name
+                    voice.asked += 1
+                    await asyncio.sleep(voice.delay)
                     await self.write_event(AudioStart(rate=44100, width=2, channels=1).event())
                     await self.write_event(AudioChunk(rate=44100, width=2, channels=1, audio=b"\0\0" * 4410).event())
                     await self.write_event(AudioStop().event())
@@ -104,6 +109,19 @@ class Speech(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((w.getframerate(), w.getnframes()), (44100, 4410))
         self.assertEqual((await client.get("/ui/tts?text=Hi&style=nonsense")).status, 200)
         self.assertIsNone(good.style)
+
+    async def test_a_slow_node_is_passed_over_and_then_avoided(self):
+        slow, quick = FakeVoice(delay=0.6), FakeVoice()
+        client = await self.client(await slow.start(self), await quick.start(self))
+        with unittest.mock.patch.object(speech, "FIRST_SOUND_SECONDS", 0.2):
+            for _ in range(2):
+                self.assertEqual((await client.post("/v1/audio/speech", json={"input": "Hello."})).status, 200)
+        self.assertEqual((slow.asked, quick.asked), (1, 2))
+
+    async def test_the_last_node_may_take_its_time(self):
+        client = await self.client(await FakeVoice(delay=0.6).start(self))
+        with unittest.mock.patch.object(speech, "FIRST_SOUND_SECONDS", 0.2):
+            self.assertEqual((await client.post("/v1/audio/speech", json={"input": "Hello."})).status, 200)
 
     async def test_offline_says_why(self):
         for client in (await self.client(await FakeVoice(busy=True).start(self)), await self.client()):
@@ -232,7 +250,6 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         await self.until(lambda: self.o.nodes["tesla"].free)
 
     async def until(self, check):
-        import asyncio
         for _ in range(200):
             if check():
                 return

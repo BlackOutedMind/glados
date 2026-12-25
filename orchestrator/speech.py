@@ -7,6 +7,7 @@ accepts it, so she keeps talking when one machine is off or busy.
 import asyncio
 import io
 import logging
+import time
 import wave
 from contextlib import aclosing
 
@@ -24,9 +25,14 @@ log = logging.getLogger("glados-orchestrator")
 
 CONNECT_SECONDS = 2
 ANSWER_SECONDS = 120
+FIRST_SOUND_SECONDS = 15   # then the next machine gets the text; the last one has ANSWER_SECONDS
+AVOID_SECONDS = 300        # how long a machine that was too slow is only used when no other is left
 STT_RATE = 16000
 STYLES = ["Neutral", "Standard", "Deep", "Light", "Standard_02"]  # as in voice/server.py
 VOICES = [("glados", "GLaDOS"), *((style, f"GLaDOS, {style}") for style in STYLES)]
+
+
+too_slow = {}  # address: until when to avoid it
 
 
 class VoiceOffline(Exception):
@@ -37,7 +43,10 @@ async def talk(address, events):
     """Send events to one voice node and yield its replies."""
     client = AsyncTcpClient(*address)
     try:
-        await asyncio.wait_for(client.connect(), CONNECT_SECONDS)
+        try:
+            await asyncio.wait_for(client.connect(), CONNECT_SECONDS)
+        except asyncio.TimeoutError:
+            raise ConnectionError("didn't connect in time") from None
         for event in events:
             await client.write_event(event)
         while event := await asyncio.wait_for(client.read_event(), ANSWER_SECONDS):
@@ -49,18 +58,28 @@ async def talk(address, events):
             pass
 
 
-async def first_answer(addresses, events):
-    """Yield the replies of the first node that accepts. Never switches once a reply has begun."""
+async def first_answer(addresses, events, patience=ANSWER_SECONDS):
+    """Yield the replies of the first node that accepts. Never switches once a reply has begun.
+
+    A node that says nothing for `patience` seconds is passed over, unless it's the last one.
+    """
     problems = []
+    addresses = sorted(addresses, key=lambda a: too_slow.get(a, 0) > time.monotonic())
     for address in addresses:
         replies = talk(address, events)
         try:
-            first = await anext(replies, None)
+            limit = ANSWER_SECONDS if address == addresses[-1] else patience
+            try:
+                first = await asyncio.wait_for(anext(replies, None), limit)
+            except asyncio.TimeoutError:
+                too_slow[address] = time.monotonic() + AVOID_SECONDS
+                raise ConnectionError(f"silent for {limit} s") from None
+            too_slow.pop(address, None)
             if first is None:
                 raise ConnectionError("closed the connection without an answer")
             if Error.is_type(first.type):
                 raise ConnectionError(Error.from_event(first).text)
-        except (OSError, asyncio.TimeoutError) as e:
+        except OSError as e:
             await replies.aclose()
             problems.append("%s:%d: %s" % (*address, e or type(e).__name__))
             log.warning("Voice: skipping %s", problems[-1])
@@ -83,7 +102,7 @@ def synthesize_event(text, style=None):
 async def speak(addresses, text, style=None):
     """Her voice as a WAV file."""
     pcm, start = bytearray(), None
-    async with aclosing(first_answer(addresses, [synthesize_event(text, style)])) as replies:
+    async with aclosing(first_answer(addresses, [synthesize_event(text, style)], FIRST_SOUND_SECONDS)) as replies:
         async for event in replies:
             if AudioStart.is_type(event.type):
                 start = AudioStart.from_event(event)
@@ -219,7 +238,7 @@ class TtsServer(AsyncEventHandler):
             await self.write_event(TTS_INFO.event())
         elif Synthesize.is_type(event.type):
             try:
-                async with aclosing(first_answer(self.addresses(), [event])) as replies:
+                async with aclosing(first_answer(self.addresses(), [event], FIRST_SOUND_SECONDS)) as replies:
                     async for reply in replies:
                         await self.write_event(reply)
                         if AudioStop.is_type(reply.type):
