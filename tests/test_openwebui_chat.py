@@ -1,9 +1,13 @@
 """Run with: python3 -m unittest discover tests"""
 
+import contextlib
 import importlib.util
+import io
+import os
 import re
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("apply", ROOT / "openwebui" / "apply.py")
@@ -69,6 +73,32 @@ class ChatConfigTest(unittest.TestCase):
     def test_router_falls_back_to_chat(self):
         routes = apply.build_router(self.config)["meta"]["routes"]
         self.assertEqual([r["model_id"] for r in routes if "pattern" not in r], [self.config["chat"]["id"]])
+
+    def test_tool_connections_are_sent_even_if_unchanged(self):
+        """Open WebUI only reads a tool's list of actions again when they are."""
+        ours = apply.build_tool_server(self.config["tools"]["todo"], "t")
+        other = {"info": {"id": "someone-elses"}}
+        sent = []
+
+        def call(url, key, method, path, body=None):
+            if method == "POST":
+                sent.append((path, body))
+            return {
+                "/api/version": {"version": "0.14.3"},
+                "/api/models/base": {"data": [{"id": apply.build_model(self.config[part], self.config["tools"], {})["base_model_id"]} for part in ("chat", "code")]},
+                "/api/v1/models/export": [],
+                "/api/v1/configs/tool_servers": {"TOOL_SERVER_CONNECTIONS": servers},
+                "/api/v1/configs/router_models": {"ROUTER_MODELS": []},
+            }.get(path, {})
+
+        args = mock.Mock(config=ROOT / "openwebui" / "chat.toml", show=False)
+        for servers, token, expected in (([other, ours], "t", [other, ours]), ([other], "", None), ([other, ours], "", [other])):
+            sent.clear()
+            env = {"OPENWEBUI_URL": "http://x", "OPENWEBUI_API_KEY": "k", "TODO_TOKEN": token, "MUSIC_TOKEN": ""}
+            with mock.patch.dict(os.environ, env), mock.patch.object(apply, "call", call), contextlib.redirect_stdout(io.StringIO()):
+                apply.apply_chat(args)
+            got = [body["TOOL_SERVER_CONNECTIONS"] for path, body in sent if path == "/api/v1/configs/tool_servers"]
+            self.assertEqual(got, [] if expected is None else [expected])
 
 
 if __name__ == "__main__":

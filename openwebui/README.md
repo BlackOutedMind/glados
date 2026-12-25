@@ -33,7 +33,7 @@ Run step 3 again after changing a prompt or `chat.toml`. It overwrites edits mad
 
 ## Todo list and music
 
-Set `TODO_TOKEN` and `MUSIC_TOKEN` when running `apply.py` and both models can use them. Set up the services first: `todo/README.md` and `music/README.md`. A tool whose token isn't set is switched off.
+Set `TODO_TOKEN` and `MUSIC_TOKEN` when running `apply.py` and both models can use them. Set up the services first: `todo/README.md` and `music/README.md`. A tool whose token isn't set is switched off. After an update that adds actions to `todo/` or `music/`, run it again: Open WebUI remembers the old list until then.
 
 Only admins can use them until you give others access to the two connections in the admin settings.
 

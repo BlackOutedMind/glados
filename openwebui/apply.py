@@ -188,7 +188,8 @@ def apply_chat(args):
     ours = [build_tool_server(tools[name], token) for name, token in tokens.items()]
     for server in ours:
         call(url, key, "POST", "/api/v1/configs/tool_servers/verify", server)  # stops here if it can't be reached
-    if servers != others + ours:
+    # Open WebUI remembers a tool's list of actions until this is sent, so send it even if the connection is the same.
+    if ours or servers != others:
         call(url, key, "POST", "/api/v1/configs/tool_servers", {"TOOL_SERVER_CONNECTIONS": others + ours})
 
     call(url, key, "POST", "/api/v1/models/import", {"models": models})
