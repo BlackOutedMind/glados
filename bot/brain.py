@@ -60,6 +60,18 @@ TOOLS = [
 MEME_TOOL = tool("play_meme", "Play one of the server's memes when it fits the moment or they ask for it.", ["meme"],
                  meme=text("Its title or trigger from the list"))
 MINECRAFT_TOOL = tool("minecraft_status", "Ask how the Minecraft server and its reactor are doing.")
+# The owner's own todo list, only for the people in TODO_USERS. Same names as in todo/server.py.
+_ITEM = "A few words of the task, as they said them"
+_CATEGORY = "Leave out unless they named one, such as Home, Work, Projects or Errands"
+TODO_TOOLS = [
+    tool("add_todo", "Add one task to their todo list. For 'add laundry to my list' or 'bota leite na minha lista'. "
+         "Once per task.", ["item"], item=text("The task in their own words"), category=text(_CATEGORY)),
+    tool("list_todos", "Read their open tasks. For 'what's on my list?' or 'o que tem na minha lista?'.", category=text(_CATEGORY)),
+    tool("complete_todo", "Mark a task of theirs as done. For 'I did the laundry, cross it off' or 'risca o leite da lista'.",
+         ["item"], item=text(_ITEM), category=text(_CATEGORY)),
+    tool("remove_todo", "Delete a task that won't be done from their list. For 'delete the dentist from my list'.",
+         ["item"], item=text(_ITEM), category=text(_CATEGORY)),
+]
 
 # What people write when they want something done, on text without accents. Only used to catch her claiming
 # an action she didn't take, so it asks for a clear request.

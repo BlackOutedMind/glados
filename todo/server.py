@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""GLaDOS's todo list: a small HTTP service that edits one markdown file.
+"""GLaDOS's todo list: a small HTTP service in front of Home Assistant's to-do lists.
 
-Runs next to the file on the Tesla P4. Open WebUI reads /openapi.json and offers
-the four actions to her as tools. You can keep editing the file by hand; only the
-lines an action concerns are changed.
+Open WebUI reads /openapi.json and offers the four actions to her as tools; the
+Discord bot calls the same ones. Every category is a list in Home Assistant, so
+its app, dashboards and voice assistant show the same tasks.
 
-Needs TODO_TOKEN. Python 3.11+, standard library only.
+Needs TODO_TOKEN, HA_URL and HA_TOKEN. Python 3.11+, standard library only.
+  server.py                   run the service
+  server.py import TODO.md    copy the open tasks of a markdown list into Home Assistant
 """
 
 import hmac
@@ -13,13 +15,15 @@ import json
 import os
 import re
 import sys
-import tempfile
 import threading
+import time
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 DONE = "Done"
-MAX_TEXT = 500
+MAX_TEXT = 200
 HEADING = re.compile(r"^##\s+(.+?)\s*#*\s*$")
 ITEM = re.compile(r"^[-*+] \[([ xX])\]\s+(.*?)\s*$")
 
@@ -31,7 +35,7 @@ class Problem(Exception):
 def tidy(value, name):
     if not isinstance(value, str) or not value.strip():
         raise Problem(f"No {name} was given.")
-    value = " ".join(value.split())  # one line, so it can't add headings or items
+    value = " ".join(value.split())
     if len(value) > MAX_TEXT:
         raise Problem(f"The {name} is too long.")
     return value
@@ -41,103 +45,97 @@ def words(text):
     return " ".join(re.findall(r"\w+", text.casefold()))
 
 
+FILLER = {"the", "a", "an", "my", "i", "to", "and", "some", "did", "done", "finished", "have", "ve", "just", "task",
+          "o", "os", "as", "eu", "ja", "já", "minha", "meu", "e"}
+
+
+def stems(text):
+    """The words that matter, without English and Portuguese endings: 'cleaned the machines' is 'Clean machine'."""
+    return {re.sub(r"(ing|ed|es|s|e|ar|er|ir|ei|ou|ado)$", "", w) if len(w) > 3 else w for w in words(text).split() if w not in FILLER}
+
+
+class HomeAssistant:
+    """Its REST API. Every failure is an OSError."""
+
+    def __init__(self, url, token):
+        self.url, self.token = url.rstrip("/"), token
+
+    def call(self, path, body=None):
+        request = urllib.request.Request(
+            self.url + path, None if body is None else json.dumps(body).encode(),
+            {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                return json.load(response)
+        except ValueError as e:
+            raise OSError(f"{path}: not JSON: {e}") from e
+
+    def lists(self):
+        """{name: entity id} of the lists that can be used now."""
+        return {s["attributes"].get("friendly_name") or s["entity_id"]: s["entity_id"] for s in self.call("/api/states")
+                if s["entity_id"].startswith("todo.") and s["state"] != "unavailable"}
+
+    def items(self, entity_ids):
+        """{entity id: items}, finished ones too."""
+        if not entity_ids:
+            return {}
+        answer = self.call("/api/services/todo/get_items?return_response",
+                           {"entity_id": list(entity_ids), "status": ["needs_action", "completed"]})
+        return {entity: found["items"] for entity, found in answer["service_response"].items()}
+
+    def act(self, action, entity_id, **data):
+        self.call(f"/api/services/todo/{action}", {"entity_id": entity_id, **data})
+
+    def create_list(self, name):
+        """A new Local To-do list. Returns its entity id."""
+        try:
+            flow = self.call("/api/config/config_entries/flow", {"handler": "local_todo"})
+            made = self.call(f"/api/config/config_entries/flow/{flow['flow_id']}", {"todo_list_name": name})
+        except urllib.error.HTTPError as e:
+            if e.code not in (401, 403):
+                raise
+            raise Problem(f'There is no list called {name}, and I may not make one. Create it in Home Assistant first.') from e
+        if made.get("type") != "create_entry":
+            raise OSError(f"Home Assistant did not create the list {name}: {made.get('reason') or made.get('errors')}")
+        for _ in range(20):
+            if entity := self.lists().get(name):
+                return entity
+            time.sleep(0.25)
+        raise OSError(f"The new list {name} did not appear")
+
+
 class TodoList:
-    def __init__(self, path, template, default_category="Home"):
-        self.path = Path(path)
-        self.template = Path(template)
-        self.default_category = default_category
+    def __init__(self, home, default_category="Home"):
+        self.home, self.default_category = home, default_category
         self.lock = threading.Lock()
 
-    def read(self):
-        source = self.path if self.path.exists() else self.template
-        return source.read_text(encoding="utf-8").splitlines()
-
-    def write(self, lines):
-        """Replace the file in one step, so a crash can't leave half a list."""
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        fd, temp = tempfile.mkstemp(dir=self.path.parent, prefix=".todo-")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write("\n".join(lines).rstrip("\n") + "\n")
-                f.flush()
-                os.fsync(f.fileno())
-            if self.path.exists():
-                old = self.path.stat()
-                os.chmod(temp, old.st_mode & 0o777)
-                if (old.st_uid, old.st_gid) != (os.geteuid(), os.getegid()):
-                    try:
-                        os.chown(temp, old.st_uid, old.st_gid)
-                    except PermissionError:
-                        pass
-            else:
-                os.chmod(temp, 0o644)
-            os.replace(temp, self.path)
-        except BaseException:
-            Path(temp).unlink(missing_ok=True)
-            raise
-
     @staticmethod
-    def parse(lines):
-        """The headings as {name: line}, and the items with the lines they span."""
-        headings, items, category, hidden = {}, [], None, None
-        for number, line in enumerate(lines):
-            # Skip comments and code blocks: the template's comment has example items.
-            if hidden:
-                hidden = None if hidden in line else hidden
-                continue
-            if line.lstrip().startswith("<!--"):
-                hidden = None if "-->" in line else "-->"
-                continue
-            if line.startswith("```"):
-                hidden = "```"
-                continue
-            if heading := HEADING.match(line):
-                category = heading[1]
-                headings.setdefault(category, number)
-            elif item := ITEM.match(line):
-                items.append({"text": item[2], "done": item[1] != " ", "category": category,
-                              "start": number, "end": number + 1})
-            elif items and line[:1] in (" ", "\t") and line.strip() and items[-1]["end"] == number:
-                items[-1]["end"] = number + 1  # indented notes belong to the item above
-        for item in items:
-            item["done"] = item["done"] or (item["category"] or "").casefold() == DONE.casefold()
-        return headings, items
+    def match(lists, name):
+        return next((n for n in lists if n.casefold() == name.casefold()), None)
 
-    @staticmethod
-    def match_category(headings, name):
-        return next((h for h in headings if h.casefold() == name.casefold()), None)
-
-    @classmethod
-    def insert(cls, lines, category, block):
-        """Put block at the end of a category, making the category if needed."""
-        headings, _ = cls.parse(lines)
-        found = cls.match_category(headings, category)
-        if found is None:
-            done = cls.match_category(headings, DONE)
-            at = headings[done] if done else len(lines)
-            before = [""] if at and lines[at - 1].strip() else []
-            after = [""] if done else []
-            lines[at:at] = [*before, f"## {category}", "", *block, *after]
-            return
-        start = headings[found]
-        end = min((n for n in headings.values() if n > start), default=len(lines))
-        while end > start + 1 and not lines[end - 1].strip():
-            end -= 1
-        if end == start + 1:
-            block = ["", *block]
-        if end < len(lines) and lines[end].strip():
-            block = [*block, ""]
-        lines[end:end] = block
-
-    @staticmethod
-    def find(items, text, category=None):
-        """The one item meant by text: the exact wording first, then any that contains it."""
+    def read(self, category=None):
+        """The lists, and the items of all of them or of one."""
+        lists = self.home.lists()
         if category:
-            items = [i for i in items if (i["category"] or "").casefold() == category.casefold()]
+            asked = tidy(category, "category")
+            category = self.match(lists, asked)
+            if category is None:
+                raise Problem(f'There is no category "{asked}". Categories: {", ".join(lists) or "none yet"}.')
+        wanted = {category: lists[category]} if category else lists
+        found = self.home.items(wanted.values())
+        return [{"text": i["summary"], "id": i.get("uid") or i["summary"], "done": i.get("status") == "completed",
+                 "category": name, "entity": entity}
+                for name, entity in wanted.items() for i in found.get(entity, []) if i.get("summary")]
+
+    @staticmethod
+    def find(items, text):
+        """The one item meant by text: the exact wording first, then any that contains it."""
         wanted = words(text)
         matches = [i for i in items if words(i["text"]) == wanted]
         if not matches and wanted:
             matches = [i for i in items if f" {wanted} " in f" {words(i['text'])} "]
+        if not matches and stems(text):
+            matches = [i for i in items if stems(text) <= stems(i["text"])]
         if not matches:
             raise Problem(f'Nothing on the list matches "{text}".')
         if len(matches) > 1:
@@ -147,61 +145,88 @@ class TodoList:
 
     # The four actions. Each returns a sentence for the model.
 
-    def add(self, item, category=None):
+    def add(self, item, category=None, description=None):
         item = tidy(item, "item")
         category = tidy(category, "category") if category else self.default_category
         category = category.lstrip("# ") or self.default_category
         if category.casefold() == DONE.casefold():
             raise Problem("Items can't be added to Done. Complete them instead.")
         with self.lock:
-            lines = self.read()
-            headings, items = self.parse(lines)
-            category = self.match_category(headings, category) or category
-            if any(not i["done"] and i["category"] == category and words(i["text"]) == words(item) for i in items):
+            lists = self.home.lists()
+            category = self.match(lists, category) or category
+            entity = lists.get(category)
+            if entity is None:
+                entity = self.home.create_list(category)
+            elif any(not i["done"] and words(i["text"]) == words(item) for i in self.read(category)):
                 return f'"{item}" is already on the list under {category}.'
-            self.insert(lines, category, [f"- [ ] {item}"])
-            self.write(lines)
+            self.home.act("add_item", entity, item=item, **({"description": description} if description else {}))
         return f'Added "{item}" under {category}.'
 
     def list(self, category=None):
-        with self.lock:
-            headings, items = self.parse(self.read())
-        if category:
-            asked = tidy(category, "category")
-            category = self.match_category(headings, asked)
-            if category is None:
-                raise Problem(f'There is no category "{asked}". Categories: {", ".join(headings)}.')
-        if category and category.casefold() == DONE.casefold():
-            shown = [i for i in items if i["done"]]
-        else:
-            shown = [i for i in items if not i["done"] and category in (None, i["category"])]
+        done = bool(category) and category.strip().casefold() == DONE.casefold()
+        shown = [i for i in self.read(None if done else category) if i["done"] == done]
         if not shown:
-            return f"Nothing under {category}." if category else "The todo list is empty."
+            return f"Nothing under {category.strip()}." if category else "The todo list is empty."
         groups = {}
         for i in shown:
-            groups.setdefault(category or i["category"] or "No category", []).append(i["text"])
+            groups.setdefault(DONE if done else i["category"], []).append(i["text"])
         return "\n".join(f"{name}: {'; '.join(texts)}" for name, texts in groups.items())
 
     def complete(self, item, category=None):
         with self.lock:
-            lines = self.read()
-            _, items = self.parse(lines)
-            found = self.find([i for i in items if not i["done"]], tidy(item, "item"), category)
-            block = lines[found["start"]:found["end"]]
-            block[0] = f"- [x] {found['text']}"
-            del lines[found["start"]:found["end"]]
-            self.insert(lines, DONE, block)
-            self.write(lines)
+            found = self.find([i for i in self.read(category) if not i["done"]], tidy(item, "item"))
+            self.home.act("update_item", found["entity"], item=found["id"], status="completed")
         return f'Marked "{found["text"]}" as done.'
 
     def remove(self, item, category=None):
         with self.lock:
-            lines = self.read()
-            _, items = self.parse(lines)
-            found = self.find(items, tidy(item, "item"), category)
-            del lines[found["start"]:found["end"]]
-            self.write(lines)
+            items = self.read(category)
+            # An open task goes first: a finished one of the same name is only history.
+            try:
+                found = self.find([i for i in items if not i["done"]], tidy(item, "item"))
+            except Problem as e:
+                if "more than one" in str(e):
+                    raise
+                found = self.find(items, tidy(item, "item"))
+            self.home.act("remove_item", found["entity"], item=found["id"])
         return f'Removed "{found["text"]}" from {found["category"]}.'
+
+
+def read_markdown(text):
+    """[(category, task, notes)] for the open tasks of a markdown list: ## headings and - [ ] items."""
+    tasks, category, hidden, last = [], None, None, None
+    for line in text.splitlines():
+        # Comments and code blocks may hold example items.
+        if hidden:
+            hidden = None if hidden in line else hidden
+        elif line.lstrip().startswith("<!--"):
+            hidden = None if "-->" in line else "-->"
+        elif line.startswith("```"):
+            hidden = "```"
+        elif heading := HEADING.match(line):
+            category, last = heading[1], None
+        elif item := ITEM.match(line):
+            last = None
+            if item[1] == " " and (category or "").casefold() != DONE.casefold():
+                last = [category, item[2], []]
+                tasks.append(last)
+        elif last and line[:1] in (" ", "\t") and line.strip():
+            last[2].append(line.strip())   # indented notes belong to the task above
+        else:
+            last = None
+    return [(c, t, "\n".join(notes)) for c, t, notes in tasks]
+
+
+def import_markdown(todos, path):
+    """Copy the open tasks. Running it again adds nothing twice."""
+    failed = 0
+    for category, task, notes in read_markdown(Path(path).read_text(encoding="utf-8")):
+        try:
+            print(todos.add(task, category, notes), flush=True)
+        except Problem as e:
+            failed += 1
+            print(f"NOT copied: {task}: {e}", flush=True)
+    return failed
 
 
 ITEM_PARAM = {"type": "string", "description": "The task in the user's own words, e.g. Laundry"}
@@ -296,20 +321,21 @@ def make_server(todos, token, address):
                 self.reply(200, {"result": str(e)})  # not a failure: she should tell the user
             except OSError as e:
                 self.log_error("%s", e)
-                self.reply(500, {"error": "The todo file could not be read or saved. Nothing was changed."})
+                self.reply(500, {"error": "Home Assistant, which keeps the lists, did not answer properly. Assume nothing was changed."})
 
     return ThreadingHTTPServer(address, Handler)
 
 
 if __name__ == "__main__":
-    token = os.environ.get("TODO_TOKEN")
-    if not token:
-        sys.exit("Set TODO_TOKEN.")
-    todo_list = TodoList(
-        os.environ.get("TODO_FILE") or "/data/TODO.md",
-        Path(__file__).with_name("TODO.md"),
-        os.environ.get("TODO_DEFAULT_CATEGORY") or "Home",
-    )
-    server = make_server(todo_list, token, ("0.0.0.0", int(os.environ.get("PORT") or 8771)))
-    print(f"Todo list at {todo_list.path}, listening on {server.server_port}", flush=True)
+    missing = [n for n in ("TODO_TOKEN", "HA_URL", "HA_TOKEN") if not os.environ.get(n)]
+    if missing:
+        sys.exit(f"Set {' and '.join(missing)}.")
+    todo_list = TodoList(HomeAssistant(os.environ["HA_URL"], os.environ["HA_TOKEN"]),
+                         os.environ.get("TODO_DEFAULT_CATEGORY") or "Home")
+    if sys.argv[1:2] == ["import"] and len(sys.argv) == 3:
+        sys.exit(1 if import_markdown(todo_list, sys.argv[2]) else 0)
+    if sys.argv[1:]:
+        sys.exit(__doc__)
+    server = make_server(todo_list, os.environ["TODO_TOKEN"], ("0.0.0.0", int(os.environ.get("PORT") or 8771)))
+    print(f"Lists in Home Assistant at {todo_list.home.url}, listening on {server.server_port}", flush=True)
     server.serve_forever()

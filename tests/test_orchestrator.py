@@ -357,6 +357,9 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
         "list_todos{}": [("list_todos", {})],
         "add_todo{item: milk}\nadd_todo{item: eggs}": [("add_todo", {"item": "milk"}), ("add_todo", {"item": "eggs"})],
         '{"name": "play_music", "arguments": {"query": "x"}}': [("play_music", {"query": "x"})],
+        'add_todo item="buy, x=1 milk" n=2\nDone.': [("add_todo", {"item": "buy, x=1 milk", "n": 2})],
+        "add_todo\nitem: \"milk\"\nI added it.": [("add_todo", {"item": "milk"})],
+        "add_todo item=milk": [("add_todo", {"item": "milk"})],
         "Oh. It's you.": [], "list_todos is a tool.": [], "add_todo{item": [], '{"name": "other"}': [], "": [],
     }
 

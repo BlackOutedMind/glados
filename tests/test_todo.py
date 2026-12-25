@@ -1,6 +1,8 @@
 """Run with: python3 -m unittest discover tests"""
 
+import contextlib
 import importlib.util
+import io
 import json
 import tempfile
 import threading
@@ -19,84 +21,101 @@ apply = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(apply)
 
 
+class FakeHome:
+    """Home Assistant's to-do lists, as its REST API shows them."""
+
+    def __init__(self, **lists):
+        self.data = {f"todo.{name.lower()}": (name, list(items)) for name, items in lists.items()}
+        self.may_create, self.down, self.count = True, False, 0
+
+    def call(self, path, body=None):
+        if self.down:
+            raise urllib.error.URLError("refused")
+        if path == "/api/states":
+            return [{"entity_id": e, "state": "0", "attributes": {"friendly_name": n}} for e, (n, _) in self.data.items()] + [
+                {"entity_id": "todo.gone", "state": "unavailable", "attributes": {}}, {"entity_id": "light.x", "state": "on", "attributes": {}}]
+        if path == "/api/config/config_entries/flow":
+            if not self.may_create:
+                raise urllib.error.HTTPError(path, 401, "no", None, None)
+            return {"flow_id": "f1"}
+        if path == "/api/config/config_entries/flow/f1":
+            self.data["todo." + body["todo_list_name"].lower()] = (body["todo_list_name"], [])
+            return {"type": "create_entry"}
+        action = path.rpartition("/")[2]
+        if action == "get_items?return_response":
+            return {"service_response": {e: {"items": [dict(i) for i in self.data[e][1]]} for e in body["entity_id"]}}
+        items = self.data[body["entity_id"]][1]
+        if action == "add_item":
+            self.count += 1
+            items.append({"uid": f"u{self.count}", "summary": body["item"], "status": "needs_action",
+                          **({"description": body["description"]} if "description" in body else {})})
+            return []
+        found = next(i for i in items if i["uid"] == body["item"])
+        if action == "update_item":
+            found["status"] = body["status"]
+        else:
+            items.remove(found)
+        return []
+
+
 class Base(unittest.TestCase):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.path = Path(folder.name) / "glados" / "TODO.md"
-        self.list = todo.TodoList(self.path, ROOT / "todo" / "TODO.md")
-
-    def write(self, text):
-        self.path.parent.mkdir(exist_ok=True)
-        self.path.write_text(text)
+        self.fake = FakeHome(Home=[], Work=[])
+        home = todo.HomeAssistant("http://unused", "x")
+        home.call = self.fake.call
+        self.list = todo.TodoList(home)
 
 
 class TodoList(Base):
-    def test_starts_from_the_template(self):
-        self.assertEqual(self.list.list(), "The todo list is empty.")
-        self.assertEqual(self.list.add("Laundry", "home"), 'Added "Laundry" under Home.')
-        text = self.path.read_text()
-        template = (ROOT / "todo" / "TODO.md").read_text()
-        self.assertEqual(text, template.replace("## Home\n", "## Home\n\n- [ ] Laundry\n"))
-
     def test_whole_life_of_an_item(self):
-        self.list.add("Laundry")
-        self.list.add("Fix the NAS", "Projects")
+        self.assertEqual(self.list.list(), "The todo list is empty.")
+        self.assertEqual(self.list.add("Laundry"), 'Added "Laundry" under Home.')
+        self.assertEqual(self.list.add("laundry", "home"), '"laundry" is already on the list under Home.')
+        self.assertEqual(self.list.add("Fix the NAS", "Projects"), 'Added "Fix the NAS" under Projects.')   # a new list
         self.assertEqual(self.list.list(), "Home: Laundry\nProjects: Fix the NAS")
+        self.assertEqual(self.list.list("work"), "Nothing under work.")
         self.assertEqual(self.list.complete("nas"), 'Marked "Fix the NAS" as done.')
         self.assertEqual(self.list.list(), "Home: Laundry")
         self.assertEqual(self.list.list("done"), "Done: Fix the NAS")
-        self.list.remove("laundry")
-        self.assertEqual(self.list.list(), "The todo list is empty.")
-
-    def test_new_category_goes_before_done(self):
-        self.list.add("Order seeds", "Garden")
-        text = self.path.read_text()
-        self.assertIn("## Errands\n\n## Garden\n\n- [ ] Order seeds\n\n## Done\n", text)
-
-    def test_leaves_hand_written_parts_alone(self):
-        before = "# Mine\nnotes\n\n## Home\nintro\n- [ ] A\n  - detail\n\n  - [ ] B\n* [X] old\n\n### Sub\n- [ ] C\n## Work\n- [ ] D\n"
-        self.write(before)
-        self.list.add("E", "home")
-        self.assertEqual(self.path.read_text(), before.replace("- [ ] C\n", "- [ ] C\n- [ ] E\n\n"))
-        self.list.complete("A")
-        text = self.path.read_text()
-        self.assertTrue(text.endswith("## Done\n\n- [x] A\n  - detail\n"), text)
-        self.assertIn("* [X] old", text)
-
-    def test_ignores_items_in_comments_and_code(self):
-        self.write("<!--\n## No\n- [ ] no\n-->\n```\n- [ ] no\n```\n## Home\n- [ ] yes\n")
-        self.assertEqual(self.list.list(), "Home: yes")
+        self.list.add("Fix the NAS", "Projects")                    # needed again
+        self.list.remove("fix the nas")                             # the open one
+        self.assertEqual(self.list.list("done"), "Done: Fix the NAS")
+        self.list.remove("fix the nas")
+        self.assertEqual(self.list.list("done"), "Nothing under done.")
 
     def test_asks_when_unclear(self):
-        self.write("## Home\n- [ ] Call mum\n- [ ] Call the bank\n## Work\n- [ ] Call\n")
-        before = self.path.read_text()
+        for item, category in (("Call mum", "Home"), ("Call the bank", "Home"), ("Call", "Work")):
+            self.list.add(item, category)
         with self.assertRaisesRegex(todo.Problem, "Call mum .Home.; Call the bank"):
             self.list.remove("call", "Home")
+        self.assertEqual(self.list.remove("call"), 'Removed "Call" from Work.')   # the exact wording wins
         with self.assertRaisesRegex(todo.Problem, "Nothing on the list"):
-            self.list.complete("all")
-        self.assertEqual(self.path.read_text(), before)
-        self.assertEqual(self.list.remove("call"), 'Removed "Call" from Work.')  # the exact name wins
-
-    def test_text_cannot_break_the_file(self):
-        self.list.add("a\n## Evil\n- [ ] b", "x\n# y")
-        self.assertEqual(self.list.list(), "x # y: a ## Evil - [ ] b")
-        for bad in ("", "  ", None, 3, "x" * 501):
-            with self.assertRaises(todo.Problem):
-                self.list.add(bad)
-        with self.assertRaises(todo.Problem):
+            self.list.complete("dentist")
+        self.list.add("Clean the coffee machine")
+        self.assertEqual(self.list.complete("I cleaned the coffee machine"), 'Marked "Clean the coffee machine" as done.')
+        self.list.add("Lavar a louça")
+        self.assertEqual(self.list.complete("lavei a louça"), 'Marked "Lavar a louça" as done.')
+        with self.assertRaisesRegex(todo.Problem, "Categories: Home, Work"):
+            self.list.list("Garden")
+        with self.assertRaisesRegex(todo.Problem, "Complete them instead"):
             self.list.add("x", "done")
 
-    def test_no_duplicates(self):
-        self.list.add("Laundry")
-        self.assertIn("already", self.list.add("laundry."))
+    def test_not_allowed_to_make_lists(self):
+        self.fake.may_create = False
+        with self.assertRaisesRegex(todo.Problem, "Create it in Home Assistant"):
+            self.list.add("Seeds", "Garden")
 
-    def test_many_at_once(self):
-        threads = [threading.Thread(target=self.list.add, args=(f"task {n}",)) for n in range(20)]
-        [t.start() for t in threads]
-        [t.join() for t in threads]
-        self.assertEqual(self.list.list().count("task"), 20)
-        self.assertEqual([p.name for p in self.path.parent.iterdir()], ["TODO.md"])
+    def test_import(self):
+        text = ("# T\n<!--\n## No\n- [ ] no\n-->\n## Home\n- [ ] Laundry\n  - warm\n- [x] old\n  - note\n"
+                "```\n- [ ] no\n```\n## Garden\n* [ ] Seeds\n## Done\n- [ ] odd\n")
+        self.assertEqual(todo.read_markdown(text), [("Home", "Laundry", "- warm"), ("Garden", "Seeds", "")])
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            path = Path(folder) / "TODO.md"
+            path.write_text(text)
+            for _ in range(2):
+                self.assertEqual(todo.import_markdown(self.list, path), 0)
+        self.assertEqual(self.list.list(), "Home: Laundry\nGarden: Seeds")
+        self.assertEqual(self.fake.data["todo.home"][1][0]["description"], "- warm")
 
 
 class Http(Base):
@@ -123,6 +142,12 @@ class Http(Base):
         self.assertEqual((status, body["result"]), (200, 'Added "Laundry" under Home.'))
         self.assertEqual(self.call("/list_todos", b"{}")[1]["result"], "Home: Laundry")
         self.assertIn("Nothing on the list", self.call("/remove_todo", b'{"item": "x"}')[1]["result"])
+
+    def test_home_assistant_is_off(self):
+        self.fake.down = True
+        status, body = self.call("/add_todo", b'{"item": "Laundry"}')
+        self.assertEqual(status, 500)
+        self.assertIn("did not answer", body["error"])
 
     def test_refuses(self):
         self.assertEqual(self.call("/list_todos", b"{}", token="wrong")[0], 401)

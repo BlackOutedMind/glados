@@ -10,7 +10,7 @@ A sarcastic assistant for a homelab: chat, voice, a Discord bot, music, a todo l
 | [`openwebui/`](openwebui/README.md) | management script | Her personality, tools and speech settings for Open WebUI |
 | [`bot/`](bot/README.md) | management server | Discord: talk, calls, game nights, memes |
 | [`music/`](music/README.md) | Tesla P4 VM | Music from the library, Spotify and the radio |
-| [`todo/`](todo/README.md) | Tesla P4 VM | The todo list |
+| [`todo/`](todo/README.md) | Tesla P4 VM | Your Home Assistant to-do lists, for chat and Discord |
 | [`homeassistant/`](homeassistant/README.md) | Home Assistant | Voice assistant and music scripts |
 | [`caddy/`](caddy/README.md) | management server | HTTPS at home, for the microphone |
 | [`hosts/desktop/`](hosts/desktop) | desktop | Notices when you use the desktop, so she leaves its GPU alone |
@@ -26,7 +26,7 @@ Chat goes to the Tesla P4 first and speech to the desktop first, so with both fr
 
 1. `node/` and `voice/` on the Tesla P4 VM, then on the desktop
 2. `orchestrator/` on the management server, then check it with `orchestrator/benchmark.py`
-3. `todo/` and `music/` on the Tesla P4 VM
+3. `music/` on the Tesla P4 VM, the to-do lists from `homeassistant/`, then `todo/` on the Tesla P4 VM
 4. `openwebui/apply.py`
 5. `bot/`, `homeassistant/` and, if you want it, `caddy/`
 

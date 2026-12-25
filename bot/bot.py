@@ -24,7 +24,7 @@ from discord.ext import commands, tasks
 import brat
 import days
 import polls
-from brain import BRAT_STYLES, MEME_TOOL, MINECRAFT_TOOL, TOOLS, Brain, Unreachable
+from brain import BRAT_STYLES, MEME_TOOL, MINECRAFT_TOOL, TODO_TOOLS, TOOLS, Brain, Unreachable
 from call import Call, Speech, VoiceOffline, wake_pattern
 from memes import MemeError, Memes, is_youtube, parse
 from minecraft import Minecraft
@@ -35,6 +35,7 @@ log = logging.getLogger("glados-bot")
 ON, OFF = {"on", "liga", "ligar", "sim", "yes"}, {"off", "desliga", "desligar", "nao", "não", "no"}
 ANYTHING = {"something", "anything", "music", "some music", "a song", "algo", "alguma coisa", "qualquer coisa", "musica",
             "uma musica", "qualquer musica"}
+TODO_NAMES = {t["function"]["name"] for t in TODO_TOOLS}
 MAX_FILE = 25 * 1024 * 1024
 
 CALL_RULES = """You are in a voice call and your words are spoken aloud by a voice that only knows English. Answer in English, whatever language they used, in one or two short sentences. Write numbers and times out in words. No symbols, links or lists."""
@@ -95,6 +96,8 @@ class Settings:
         self.music_url, self.music_token = get("MUSIC_URL").rstrip("/"), get("MUSIC_TOKEN")
         self.music_volume, self.music_duck = number("MUSIC_VOLUME", "0.5"), number("MUSIC_DUCK", "0.3")
         self.music_minutes = number("MUSIC_MAX_MINUTES", "20")
+        self.todo_url, self.todo_token = get("TODO_URL").rstrip("/"), get("TODO_TOKEN")
+        self.todo_users = {int(u) for u in get("TODO_USERS").split(",") if u.strip()}
         self.meme_restricted = get("MEME_PERMISSION", "everyone").lower() == "manage_messages"
         self.meme_seconds, self.meme_count = int(get("MEME_MAX_SECONDS", "30")), int(get("MEME_MAX_COUNT", "200"))
         self.meme_cooldown = number("MEME_COOLDOWN_SECONDS", "60")
@@ -357,13 +360,28 @@ class Glados(commands.Bot):
 
     # Tools: the same actions, called by the model
 
-    def tools_for(self, message):
-        if message.guild is None:
-            return [t for t in TOOLS if t["function"]["name"] == "make_brat"]
-        found = list(TOOLS)
-        if self.memes(message.guild).items:
+    def may_use_todos(self, member):
+        s = self.settings
+        return bool(s.todo_url and s.todo_token and member.id in s.todo_users)
+
+    async def todo(self, action, arguments):
+        """One action of the todo service. Returns its sentence."""
+        async with self.http_session.post(f"{self.settings.todo_url}/{action}", json=arguments,
+                                          headers={"Authorization": f"Bearer {self.settings.todo_token}"},
+                                          timeout=aiohttp.ClientTimeout(total=30)) as r:
+            answer = await r.json(content_type=None)
+            if r.status != 200:
+                raise Problem(answer.get("error") or f"The todo service answered {r.status}.")
+            return answer["result"]
+
+    def tools_for(self, guild, member):
+        todos = TODO_TOOLS if self.may_use_todos(member) else []
+        if guild is None:
+            return [t for t in TOOLS if t["function"]["name"] == "make_brat"] + todos
+        found = [*TOOLS, *todos]
+        if self.memes(guild).items:
             found.append(MEME_TOOL)
-        if self.has_minecraft(message.guild):
+        if self.has_minecraft(guild):
             found.append(MINECRAFT_TOOL)
         return found
 
@@ -437,6 +455,9 @@ class Glados(commands.Bot):
                 if not meme:
                     return "Failed: there is no such meme."
                 return f"The meme was {await self.play_meme(guild, meme, channel)}."
+            if name in TODO_NAMES:
+                # Checked again here: in a call or a chat, others can put words in her mouth.
+                return await self.todo(name, arguments) if self.may_use_todos(member) else "Failed: this list isn't theirs."
             if name == "minecraft_status":
                 return await self.minecraft.status()
             return "There is no such tool."
@@ -506,7 +527,7 @@ class Glados(commands.Bot):
         spoken = bool(call and self.settings.speak_text)
         try:
             async with message.channel.typing():
-                reply = await self.think(message.author, message.channel, text, spoken, self.tools_for(message))
+                reply = await self.think(message.author, message.channel, text, spoken, self.tools_for(message.guild, message.author))
         except Unreachable as e:
             log.warning("Chat is down: %s", e)
             await message.reply("My personality core isn't responding. `!status` says why. Polls still work without it.")
@@ -526,11 +547,8 @@ class Glados(commands.Bot):
         """Someone said her name in a call."""
         channel = call.text_channel
 
-        class Spoken:   # what tools_for needs to know
-            guild = call.guild
-
         try:
-            reply = await self.think(member, channel, text, True, self.tools_for(Spoken))
+            reply = await self.think(member, channel, text, True, self.tools_for(call.guild, member))
         except Unreachable as e:
             log.warning("Chat is down: %s", e)
             reply = "My personality core is not responding."

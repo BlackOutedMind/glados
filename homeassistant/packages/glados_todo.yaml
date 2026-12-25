@@ -1,0 +1,150 @@
+# Lets Assist read and change the to-do lists through todo/server.py, which finds a task
+# by a few of its words in whichever list it is. Home Assistant's own to-do tools need
+# the exact text and the right list, and she got that wrong too often.
+# Copy to <Home Assistant config>/packages/. See homeassistant/README.md.
+#
+# Needs in secrets.yaml:   glados_todo_auth: "Bearer <TODO_TOKEN from todo/.env>"
+
+rest_command:
+  glados_todo:
+    url: "http://192.168.1.140:8771/{{ action }}"
+    method: post
+    headers:
+      Authorization: !secret glados_todo_auth
+    content_type: "application/json"
+    payload: "{{ {'item': item, 'category': category} | to_json }}"
+    timeout: 30
+
+script:
+  glados_add_todo:
+    alias: Add a task
+    description: >-
+      Adds one task to the user's to-do list, for "add laundry to my list". Call it once per task. Tell the user the returned message.
+    mode: queued
+    fields:
+      item:
+        name: Task
+        description: The task in the user's own words, such as Laundry.
+        example: Laundry
+        required: true
+        selector:
+          text:
+      category:
+        name: List
+        description: Leave out unless the user named one, such as Home, Work, Projects or Errands.
+        example: Errands
+        required: false
+        selector:
+          text:
+    sequence:
+      - action: rest_command.glados_todo
+        data:
+          action: add_todo
+          item: "{{ item | default('') }}"
+          category: "{{ category | default('') }}"
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          result:
+            message: >-
+              {{ (answer | default({})).get('content', {}).get('result', 'The to-do lists do not answer. Nothing was changed.') }}
+      - stop: Done
+        response_variable: result
+
+  glados_list_todos:
+    alias: Read the tasks
+    description: >-
+      Reads the user's open tasks from all their lists, for "what's on my list?" or "what do I still have to do?". Tell the user the returned message.
+    mode: queued
+    fields:
+      category:
+        name: List
+        description: Leave out unless the user named one, such as Home, Work, Projects or Errands.
+        example: Errands
+        required: false
+        selector:
+          text:
+    sequence:
+      - action: rest_command.glados_todo
+        data:
+          action: list_todos
+          item: "{{ item | default('') }}"
+          category: "{{ category | default('') }}"
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          result:
+            message: >-
+              {{ (answer | default({})).get('content', {}).get('result', 'The to-do lists do not answer. Nothing was changed.') }}
+      - stop: Done
+        response_variable: result
+
+  glados_complete_todo:
+    alias: Finish a task
+    description: >-
+      Marks a task as done, for "I did the laundry" or "cross it off". Tell the user the returned message.
+    mode: queued
+    fields:
+      item:
+        name: Task
+        description: A few words of the task, as the user said them.
+        example: Laundry
+        required: true
+        selector:
+          text:
+      category:
+        name: List
+        description: Leave out unless the user named one, such as Home, Work, Projects or Errands.
+        example: Errands
+        required: false
+        selector:
+          text:
+    sequence:
+      - action: rest_command.glados_todo
+        data:
+          action: complete_todo
+          item: "{{ item | default('') }}"
+          category: "{{ category | default('') }}"
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          result:
+            message: >-
+              {{ (answer | default({})).get('content', {}).get('result', 'The to-do lists do not answer. Nothing was changed.') }}
+      - stop: Done
+        response_variable: result
+
+  glados_remove_todo:
+    alias: Delete a task
+    description: >-
+      Deletes a task that won't be done, for "delete the dentist from my list". Tell the user the returned message.
+    mode: queued
+    fields:
+      item:
+        name: Task
+        description: A few words of the task, as the user said them.
+        example: Laundry
+        required: true
+        selector:
+          text:
+      category:
+        name: List
+        description: Leave out unless the user named one, such as Home, Work, Projects or Errands.
+        example: Errands
+        required: false
+        selector:
+          text:
+    sequence:
+      - action: rest_command.glados_todo
+        data:
+          action: remove_todo
+          item: "{{ item | default('') }}"
+          category: "{{ category | default('') }}"
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          result:
+            message: >-
+              {{ (answer | default({})).get('content', {}).get('result', 'The to-do lists do not answer. Nothing was changed.') }}
+      - stop: Done
+        response_variable: result

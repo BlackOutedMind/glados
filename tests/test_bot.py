@@ -209,6 +209,25 @@ class Permissions(unittest.IsolatedAsyncioTestCase):
     async def run_tool(self, member, said, name, **arguments):
         return await self.bot.run_tool(member, self.channel, said, name, arguments)
 
+    async def test_todo_list_is_only_for_its_owner(self):
+        s, asked = self.bot.settings, []
+        s.todo_url, s.todo_token, s.todo_users = "http://todo", "x", {7}
+
+        async def todo(action, arguments):
+            asked.append(action)
+            return "Added."
+
+        self.bot.todo = todo
+        owner, other = self.member(), self.member()
+        owner.id, other.id = 7, 8
+        for guild in (None, owner.guild):
+            for member, has_it in ((owner, True), (other, False)):
+                names = [t["function"]["name"] for t in self.bot.tools_for(guild, member)]
+                self.assertEqual("add_todo" in names, has_it)
+        self.assertIn("isn't theirs", await self.run_tool(other, "x", "add_todo", item="x"))
+        self.assertEqual(asked, [])
+        self.assertEqual(await self.run_tool(owner, "x", "add_todo", item="x"), "Added.")
+
     async def test_event(self):
         said = "marca o jogo pra sábado às 9"
         self.assertIn("Manage Events", await self.run_tool(self.member(), said, "create_event", day="sexta"))

@@ -1,5 +1,6 @@
 FROM python:3.12-slim
 WORKDIR /app
-COPY server.py TODO.md ./
+COPY server.py ./
+USER nobody
 EXPOSE 8771
 CMD ["python", "server.py"]

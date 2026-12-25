@@ -70,6 +70,12 @@ def _read(content, names):
         if found.get("name") not in known or not isinstance(arguments, dict):
             return [], content
         return [(known[found["name"]], arguments)], AFTER_CALL.sub("", content[end:])
+    # name item="milk", without any brackets, on a line of its own or with the arguments below it
+    if line := re.match(rf"({_pattern(known)})(?:[ \t]+|:?[ \t]*\n)([A-Za-z_]\w*[ \t]*[=:][ \t]*\S[^\n]*)(?:\n|$)", content[start:]):
+        text, strings = _hide_strings(line[2].rstrip(" `"))
+        arguments = _arguments(re.sub(r"[ \t]+([A-Za-z_]\w*[ \t]*[=:])", r", \1", text), strings)
+        if arguments is not None:
+            return [(known[line[1]], arguments)], AFTER_CALL.sub("", content[start + line.end():])
     text, strings = _hide_strings(content[start:])
     quoted = [m[0] for m in STRING.finditer(content[start:])]
     calls, call = [], re.compile(rf"[\s`,;]*({_pattern(known)})\s*([({{])")
@@ -173,7 +179,7 @@ def undecided(content, names):
     known, rest = _known(names), content[WRAPPING.match(content).end():]
     if not rest:
         return len(content) < LONGEST_WRAPPING
-    if rest[0] == "{" or re.match(rf"(?:{_pattern(known)})[`*]*\s*(?:$|[({{])", rest) or _bare(content, names)[0]:
+    if rest[0] == "{" or re.match(rf"(?:{_pattern(known)})[`*]*\s*(?:$|[({{]|:?\s*[A-Za-z_]\w*[ \t]*(?:$|[=:]))", rest) or _bare(content, names)[0]:
         return True
     return len(rest) < LONGEST_WRAPPING and any(o.startswith(rest) for o in [*known, "<tool_code>", "<|tool_call>", "tool_code", "call:"])
 

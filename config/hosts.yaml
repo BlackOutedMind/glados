@@ -7,7 +7,7 @@
 #   - The desktop is only free while its busy file is absent (see availability below).
 #     While it is busy, new requests go to the Tesla P4, running ones finish, and
 #     the desktop's models are unloaded. So the P4 must be able to do everything alone.
-#   - There is one todo markdown, on the Tesla P4, whichever host runs the LLM (todo below).
+#   - The todo lists are in Home Assistant, whichever host runs the LLM (todo below).
 
 orchestrator:
   host: 192.168.1.110
@@ -53,8 +53,6 @@ openwebui: http://192.168.1.140:6700     # its Ollama address is the orchestrato
 music: http://192.168.1.140:8780         # music/; Discord, Home Assistant, Open WebUI and Minecraft call it
 
 todo:
-  host: tesla             # the only copy; the desktop's LLM uses this one too
-  path: /srv/glados/todo/TODO.md
-  template: todo/TODO.md  # seeded onto that host if the file doesn't exist
+  lists: Home Assistant   # one Local To-do list per category; the only copy
   default_category: Home
-  service: http://192.168.1.140:8771   # todo/compose.yaml; Open WebUI calls it, wherever the LLM runs
+  service: http://192.168.1.140:8771   # todo/; Open WebUI and the Discord bot reach the lists through it

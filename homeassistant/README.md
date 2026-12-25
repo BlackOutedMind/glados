@@ -10,6 +10,23 @@ Makes her the voice assistant, and lets her play music. Tested with Home Assista
 
 Her personality comes with the model. `prompt.md` only says what she can do here. The orchestrator uses the same context size for everyone, whatever is set here.
 
+## Todo list
+
+The lists are Home Assistant's own, one per category. Chat and Discord use the same ones through `todo/`.
+
+1. Under Settings > Devices & services, add **Local To-do** once for each list: `Home`, `Work`, `Projects`, `Errands`. Then set up `todo/`.
+2. Copy `packages/glados_todo.yaml` to the `packages` folder (steps 1 and 2 under Music).
+3. In `secrets.yaml`, with the token from `todo/.env`:
+
+   ```yaml
+   glados_todo_auth: "Bearer <TODO_TOKEN>"
+   ```
+
+4. Check the configuration, and restart Home Assistant.
+5. Under Settings > Voice assistants > Expose, expose the scripts **Add a task**, **Read the tasks**, **Finish a task** and **Delete a task**, and **stop exposing the to-do lists themselves**. With the lists exposed, she also gets Home Assistant's own to-do tools. In a test those left finished tasks open while she claimed they were done.
+
+`prompt.md` tells her how to use the scripts. Leave its four to-do lines out if you don't set this up.
+
 ## Music
 
 Needs `music/` running.
