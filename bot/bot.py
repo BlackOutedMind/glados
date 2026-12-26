@@ -474,7 +474,8 @@ class Glados(commands.Bot):
             answer = await r.json(content_type=None)
             if r.status != 200:
                 raise Problem(answer.get("error") or f"The todo service answered {r.status}.")
-            return answer["result"]
+            # Written for the voice assistant, which only listens on after a question. In a chat she would read it out.
+            return re.sub(r"The last words of your answer must be this question(?:, with nothing after it)?:", "The question for them is:", answer["result"])
 
     async def music_at_home(self, path, arguments):
         """The same for the music service, on the receiver at home."""
@@ -526,11 +527,13 @@ class Glados(commands.Bot):
         guild = getattr(member, "guild", None)
         get = arguments.get
         try:
-            if guild is None and (name in HOME_MUSIC or name == "control_home"):
+            if guild is None and (name in HOME_MUSIC or name in ("control_home", "request_media")):
                 if not self.may_use_todos(member):
                     return "Failed: this isn't theirs to ask."
                 if name == "control_home":
                     return await self.todo(name, {"request": str(get("request") or said), "conversation": f"discord-{member.id}"})
+                if name == "request_media":
+                    return await self.todo(name, arguments)
                 if days.plain(str(get("query") or "")) in ANYTHING:
                     arguments = {**arguments, "query": ""}
                 return await self.music_at_home(HOME_MUSIC[name], arguments)

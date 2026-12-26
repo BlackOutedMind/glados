@@ -1,6 +1,6 @@
 # Home Assistant
 
-Makes her the voice assistant, and gives her the to-do lists, music, the weather forecast, the receiver, and power for computers and consoles. Tested with Home Assistant 2026.12.2.
+Makes her the voice assistant, and gives her the to-do lists, music, the weather forecast, the receiver, power for computers and consoles, and requests for movies and shows. Tested with Home Assistant 2026.12.2.
 
 ## Voice and chat
 
@@ -81,6 +81,16 @@ Chat and Discord use the same scripts through `todo/`. With more than one receiv
 3. Under Settings > Voice assistants > Expose, expose the script **Check the servers**.
 
 `prompt.md` has one line about the servers. Leave it out if you don't set this up.
+
+## Movies and shows
+
+"Request Severance" searches Jellyseerr and requests it. Set up the requests in [`todo/`](../todo/README.md#movies-and-shows) first.
+
+1. Copy `packages/glados_requests.yaml` to the `packages` folder (steps 1 and 2 under Music). It uses the same `glados_todo_auth` in `secrets.yaml` as the todo list.
+2. Check the configuration, and restart Home Assistant.
+3. Under Settings > Voice assistants > Expose, expose the script **Request a movie or show**.
+
+`prompt.md` has one line about this. Leave it out if you don't set this up.
 
 ## Critical alerts
 

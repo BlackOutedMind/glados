@@ -15,3 +15,6 @@ services:
       GRAFANA_TOKEN: ${GRAFANA_TOKEN:-}      # for "how are my servers?", from grafana/apply.py
       IGNORE_SERVICES: ${IGNORE_SERVICES:-}  # services that may be down, comma-separated
       HA_AGENT: ${HA_AGENT:-}      # only if Home Assistant has several assistants, see README.md
+      JELLYSEERR_URL: ${JELLYSEERR_URL:-}      # for requesting movies and shows, see README.md
+      JELLYSEERR_KEY: ${JELLYSEERR_KEY:-}
+      JELLYSEERR_USER: ${JELLYSEERR_USER:-}

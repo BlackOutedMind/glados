@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""GLaDOS's todo list, weather, receiver, computers, consoles and server overview: a small HTTP service in front of Home Assistant.
+"""GLaDOS's todo list, weather, receiver, computers, consoles, server overview and media requests: a small HTTP service, mostly in front of Home Assistant.
 
 Open WebUI reads /openapi.json and offers the actions to her as tools; the
 Discord bot calls the same ones. Every category is a list in Home Assistant, so
 its app, dashboards and voice assistant show the same tasks. The forecast and the
 receiver, computers and consoles go through the scripts in homeassistant/packages/
-that the voice assistant uses too. How the servers are doing comes from Grafana, see overview.py.
+that the voice assistant uses too. How the servers are doing comes from Grafana, see
+overview.py, and movies and shows are requested in Jellyseerr, see jellyseerr.py.
 
-Needs TODO_TOKEN, HA_URL and HA_TOKEN, and GRAFANA_URL and GRAFANA_TOKEN for the overview. Python 3.11+, standard library only.
+Needs TODO_TOKEN, HA_URL and HA_TOKEN, GRAFANA_URL and GRAFANA_TOKEN for the overview, and JELLYSEERR_URL
+and JELLYSEERR_KEY for requests. Python 3.11+, standard library only.
   server.py                   run the service
   server.py import TODO.md    copy the open tasks of a markdown list into Home Assistant
 """
@@ -24,6 +26,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from jellyseerr import Jellyseerr
 from overview import Servers
 
 DONE = "Done"
@@ -140,8 +143,8 @@ class HomeAssistant:
 
 
 class TodoList:
-    def __init__(self, home, default_category="Home", servers=None):
-        self.home, self.default_category, self.servers = home, default_category, servers
+    def __init__(self, home, default_category="Home", servers=None, jellyseerr=None):
+        self.home, self.default_category, self.servers, self.jellyseerr = home, default_category, servers, jellyseerr
         self.lock = threading.Lock()
 
     @staticmethod
@@ -253,6 +256,11 @@ class TodoList:
     def device_status(self):
         return self.home.script("glados_device_status", timeout=30)
 
+    def request_media(self, title, kind=None, year=None, seasons=None):
+        if not self.jellyseerr:
+            raise Problem("Requests aren't set up: JELLYSEERR_URL and JELLYSEERR_KEY are missing in todo/.env. Nothing was requested.")
+        return self.jellyseerr.request(tidy(title, "title"), kind, year, seasons)
+
     def control_home(self, request, conversation=None):
         # device_power asks a person before it shuts a computer down. Between two of her, one could answer the other.
         if COMPUTER.search(request or "") and not re.search(r"\b(lamps?|lights?)\b", request, re.I):
@@ -336,6 +344,14 @@ ACTIONS = {
                       "power": {"type": "string", "enum": ["on", "off"]}}, ["device", "power"]),
     "device_status": ("device_status", 'Read which computers and game consoles are on, for "is my computer on?" or "is the PS4 still'
                       ' running?". Changes nothing.', {}, []),
+    "request_media": ("request_media", 'Request a movie or show that isn\'t in the library yet, so that it gets downloaded, for "request'
+                      ' Severance", "get the movie Dune" or "download season 2 of Fargo". Also tells whether it is already there or requested.'
+                      ' Not for playing something.',
+                      {"title": {"type": "string", "description": "Only the title, e.g. Dune"},
+                       "kind": {"type": "string", "enum": ["movie", "show"], "description": "Leave out unless they said movie or show"},
+                       "year": {"type": "string", "description": "Leave out unless they said it, e.g. 1984"},
+                       "seasons": {"type": "string", "description": "Leave out unless they said which: all, latest, or numbers, e.g. 2 or 1-3"}},
+                      ["title"]),
 }
 
 # Only for the Discord bot, so not in openapi(): Open WebUI has no need to ask her to ask herself.
@@ -351,6 +367,7 @@ FAILED = {
     "receiver_power": "Home Assistant did not answer properly. The receiver may not have changed.",
     "device_power": "Home Assistant did not answer properly. It is unknown whether anything was turned on or off.",
     "device_status": "Home Assistant did not answer properly. It is unknown what is on.",
+    "request_media": "Jellyseerr did not answer properly. The request may not have gone through.",
 }
 
 
@@ -368,7 +385,7 @@ def openapi():
         }}
     return {
         "openapi": "3.1.0",
-        "info": {"title": "GLaDOS todo list", "description": "The user's todo list, and the weather, the receiver, computers and consoles at home, and how the servers are doing", "version": "1.0.0"},
+        "info": {"title": "GLaDOS todo list", "description": "The user's todo list, the weather, the receiver, computers and consoles at home, how the servers are doing, and requests for movies and shows", "version": "1.0.0"},
         "paths": paths,
     }
 
@@ -440,8 +457,11 @@ if __name__ == "__main__":
     servers = None
     if os.environ.get("GRAFANA_URL") and os.environ.get("GRAFANA_TOKEN"):
         servers = Servers(os.environ["GRAFANA_URL"], os.environ["GRAFANA_TOKEN"], os.environ.get("IGNORE_SERVICES", "").split(","))
+    jellyseerr = None
+    if os.environ.get("JELLYSEERR_URL") and os.environ.get("JELLYSEERR_KEY"):
+        jellyseerr = Jellyseerr(os.environ["JELLYSEERR_URL"], os.environ["JELLYSEERR_KEY"], os.environ.get("JELLYSEERR_USER"))
     todo_list = TodoList(HomeAssistant(os.environ["HA_URL"], os.environ["HA_TOKEN"]),
-                         os.environ.get("TODO_DEFAULT_CATEGORY") or "Home", servers)
+                         os.environ.get("TODO_DEFAULT_CATEGORY") or "Home", servers, jellyseerr)
     if sys.argv[1:2] == ["import"] and len(sys.argv) == 3:
         sys.exit(1 if import_markdown(todo_list, sys.argv[2]) else 0)
     if sys.argv[1:]:

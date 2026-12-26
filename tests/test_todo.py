@@ -13,7 +13,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "todo"))   # server.py imports overview.py
+sys.path.insert(0, str(ROOT / "todo"))   # server.py imports the files beside it
 spec = importlib.util.spec_from_file_location("todo_server", ROOT / "todo" / "server.py")
 todo = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(todo)
@@ -194,6 +194,25 @@ class Http(Base):
             status, body = self.call("/check_servers", b"{}")
         self.assertEqual(status, 500)
         self.assertIn("servers is unknown", body["error"])
+
+    def test_requests_need_their_settings(self):
+        status, body = self.call("/request_media", b'{"title": "Dune"}')
+        self.assertEqual(status, 200)
+        self.assertIn("aren't set up", body["result"])
+
+    def test_request_media(self):
+        class Fake:
+            def request(self, *args):
+                return str(args)
+
+        self.list.jellyseerr = Fake()
+        self.assertEqual(self.call("/request_media", b'{"title": " Fargo ", "kind": "show", "year": "", "seasons": 2}')[1]["result"],
+                         "('Fargo', 'show', None, 2)")
+        self.assertIn("No title", self.call("/request_media", b"{}")[1]["result"])
+        self.list.jellyseerr = todo.Jellyseerr("http://127.0.0.1:9", "x")
+        status, body = self.call("/request_media", b'{"title": "Dune"}')
+        self.assertEqual(status, 500)
+        self.assertIn("may not have gone through", body["error"])
 
     def test_control_home(self):
         ask = lambda: self.call("/control_home", b'{"request": "Lights off", "conversation": "discord-7"}')   # noqa: E731

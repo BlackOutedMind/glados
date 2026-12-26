@@ -247,6 +247,22 @@ class Permissions(unittest.IsolatedAsyncioTestCase):
                                  ("get_weather", {})])
         self.assertEqual(await self.run_tool(owner, "x", "add_todo", item="x"), "Added.")
 
+    async def test_voice_instructions_stay_out_of_chats(self):
+        class Answer:
+            status = 200
+
+            async def json(self, **_):
+                return {"result": "Nothing yet. The last words of your answer must be this question, with nothing after it: Which one?"}
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                pass
+
+        self.bot.http_session = Fake(post=lambda *_, **__: Answer())
+        self.assertEqual(await self.bot.todo("request_media", {}), "Nothing yet. The question for them is: Which one?")
+
     async def test_home_is_only_for_its_owner_and_only_in_private(self):
         s, asked = self.bot.settings, []
         s.todo_url, s.todo_token, s.todo_users, s.music_url = "http://todo", "x", {7}, "http://music"
@@ -268,16 +284,17 @@ class Permissions(unittest.IsolatedAsyncioTestCase):
         await self.run_tool(owner, "x", "play_music", query="some music", volume=30)
         await self.run_tool(owner, "x", "now_playing")
         await self.run_tool(owner, "lights off", "control_home")
+        await self.run_tool(owner, "x", "request_media", title="Dune")
         self.assertEqual(asked, [("play", {"query": "", "volume": 30}), ("playing", {}),
-                                 ("control_home", {"request": "lights off", "conversation": "discord-7"})])
+                                 ("control_home", {"request": "lights off", "conversation": "discord-7"}), ("request_media", {"title": "Dune"})])
         # On a server the same words still mean the call.
         in_a_server = self.member()
         in_a_server.id = 7
         self.assertIn("Failed", await self.run_tool(in_a_server, "x", "play_music"))
         self.assertIn("no such tool", await self.run_tool(in_a_server, "x", "control_home"))
-        self.assertEqual(len(asked), 3)
+        self.assertEqual(len(asked), 4)
         s.music_url = ""
-        self.assertEqual(home & offered(None, owner), {"control_home"})
+        self.assertEqual(home & offered(None, owner), {"control_home", "request_media"})
 
     async def test_event(self):
         said = "marca o jogo pra sábado às 9"
