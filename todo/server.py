@@ -277,7 +277,7 @@ class TodoList:
         # device_power asks a person before it shuts a computer down. Between two of her, one could answer the other.
         if COMPUTER.search(request or "") and not re.search(r"\b(lamps?|lights?)\b", request, re.I):
             raise Problem("Nothing was changed. Computers and consoles go through device_power and device_status.")
-        return self.home.converse(tidy(request, "request"), conversation or "glados-discord")
+        return self.home.converse(tidy(request, "request"), conversation or "glados-chat")
 
 
 def read_markdown(text):
@@ -370,10 +370,12 @@ ACTIONS = {
                        "year": {"type": "string", "description": "Leave out unless they said it, e.g. 1984"},
                        "seasons": {"type": "string", "description": "Leave out unless they said which: all, latest, or numbers, e.g. 2 or 1-3"}},
                       ["title"]),
+    "control_home": ("control_home", 'Control or ask about the lights and every other device at home that has no tool of its own, for "turn off'
+                     ' the bedroom lights", "couch light to 15% and warm", "is the kitchen light on?" or "turn on the fan". Not for music, the receiver, computers,'
+                     ' consoles, the weather or tasks. Without a room, as in "lights off", they mean the whole house.',
+                     {"request": {"type": "string", "description": "Everything they want done, in one full English sentence with the lights"
+                                  " or rooms they named, e.g. Turn off the bedroom lights"}}, ["request"]),
 }
-
-# Only for the Discord bot, so not in openapi(): Open WebUI has no need to ask her to ask herself.
-BOT_ACTIONS = {"control_home": ("control_home", "", {"request": {}, "conversation": {}}, ["request"])}
 
 # What she hears when Home Assistant fails, where it isn't about the lists.
 FAILED = {
@@ -440,7 +442,7 @@ def make_server(todos, token, address):
         def do_POST(self):
             if not self.allowed():
                 return
-            action = {**ACTIONS, **BOT_ACTIONS}.get(self.path.lstrip("/"))
+            action = ACTIONS.get(self.path.lstrip("/"))
             if not action:
                 return self.reply(404, {"error": "Not found."})
             method, _, properties, _ = action
@@ -457,6 +459,9 @@ def make_server(todos, token, address):
             args = {k: body.get(k) or None for k in properties}
             if method == "weather" and body.get("away"):   # from the Discord bot; not for the model to know
                 args["away"] = True
+            if method == "control_home":   # each chat and each person on Discord is a conversation of its own
+                chat = self.headers.get("X-Chat-Id")   # from Open WebUI, see openwebui/chat.toml
+                args["conversation"] = body.get("conversation") or (f"openwebui-{chat}" if chat else None)
             try:
                 self.reply(200, {"result": getattr(todos, method)(**args)})
             except Problem as e:

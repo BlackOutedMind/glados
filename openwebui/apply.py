@@ -81,6 +81,7 @@ def build_tool_server(tool, token):
         "type": "openapi",
         "auth_type": "bearer",
         "key": token,
+        "headers": tool.get("headers") or {},
         "config": {"enable": True},
         "info": {"id": tool["id"], "name": tool["name"], "description": tool["name"]},
     }
