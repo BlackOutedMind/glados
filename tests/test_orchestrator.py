@@ -596,6 +596,14 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
                     pieces = await self.stream(text, offer, call)
                     self.assertEqual([c["function"]["arguments"] for p in pieces for c in p["message"].get("tool_calls", [])], calls)
 
+    def test_numbers_with_a_unit(self):
+        offer = toolcalls.Offer({"tools": [{"function": {"name": "set", "parameters": {"properties": {
+            "brightness": {"type": "integer"}, "volume": {"type": "number"}, "name": {"type": "string"}}}}}]})
+        self.assertEqual(offer._fit("set", {"brightness": "15%", "volume": "0.5", "name": "15%"}), {"brightness": 15, "volume": 0.5, "name": "15%"})
+        self.assertEqual(offer._fit("set", {"brightness": "2700 Kelvin"}), {"brightness": 2700})
+        for value in ("warm", "15 or 20", "", 15):
+            self.assertEqual(offer._fit("set", {"brightness": value}), {"brightness": value})
+
     async def test_ordinary_text_is_not_held_back(self):
         for text in ("Oh. It's you.", "Adding it", "`code` first"):
             self.assertFalse(toolcalls.undecided(text, self.NAMES), text)

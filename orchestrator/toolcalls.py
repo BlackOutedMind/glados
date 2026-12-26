@@ -205,7 +205,7 @@ class Offer:
         return [], NOT_DONE, name
 
     def _fit(self, name, arguments):
-        """She sometimes sends ["Kitchen light"] where a text is wanted, or a text where a list is. Callers refuse both."""
+        """She sometimes sends ["Kitchen light"] where a text is wanted, a text where a list is, or "15%" for a number. Callers refuse all of them."""
         if not isinstance(arguments, dict):
             return arguments
         fitted = dict(arguments)
@@ -215,6 +215,8 @@ class Offer:
                 fitted[key] = value[0]
             elif wanted == "array" and isinstance(value, str) and value:
                 fitted[key] = [value]
+            elif wanted in ("integer", "number") and isinstance(value, str) and (number := re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*(?:%|percent|k|kelvin)?\s*", value, re.I)):
+                fitted[key] = round(float(number[1])) if wanted == "integer" else float(number[1])
         if fitted.get("domain") == ["light"]:   # lights have no device class, so with one nothing would match
             fitted.pop("device_class", None)
         # No area is called "all". For the whole house, Home Assistant wants it as the name.
