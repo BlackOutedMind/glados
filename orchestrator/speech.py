@@ -7,6 +7,8 @@ accepts it, so she keeps talking when one machine is off or busy.
 import asyncio
 import io
 import logging
+import math
+import struct
 import time
 import wave
 from contextlib import aclosing
@@ -228,6 +230,17 @@ STT_INFO = Info(asr=[AsrProgram(
 )])
 
 
+def your_turn(rate, width, channels):
+    """A short rising beep. After a question, Home Assistant's phones listen for the answer without a sound of their own."""
+    if width != 2:
+        return b""
+    samples = [0] * int(rate * 0.12)
+    for pitch in (660, 880):
+        length = int(rate * 0.09)
+        samples += [int(6000 * math.sin(math.pi * i / length) * math.sin(2 * math.pi * pitch * i / rate)) for i in range(length)]
+    return struct.pack(f"<{len(samples) * channels}h", *(s for s in samples for _ in range(channels)))
+
+
 class TtsServer(AsyncEventHandler):
     def __init__(self, addresses, *args):
         super().__init__(*args)
@@ -239,7 +252,14 @@ class TtsServer(AsyncEventHandler):
         elif Synthesize.is_type(event.type):
             try:
                 async with aclosing(first_answer(self.addresses(), [event], FIRST_SOUND_SECONDS)) as replies:
+                    question = Synthesize.from_event(event).text.rstrip().endswith("?")   # as Home Assistant decides it
+                    sound = None
                     async for reply in replies:
+                        if AudioStart.is_type(reply.type):
+                            sound = AudioStart.from_event(reply)
+                        elif AudioStop.is_type(reply.type) and question and sound:
+                            beep = your_turn(sound.rate, sound.width, sound.channels)
+                            await self.write_event(AudioChunk(rate=sound.rate, width=sound.width, channels=sound.channels, audio=beep).event())
                         await self.write_event(reply)
                         if AudioStop.is_type(reply.type):
                             break

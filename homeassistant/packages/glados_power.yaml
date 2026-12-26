@@ -132,7 +132,7 @@ script:
           age: "{{ as_timestamp(now()) - question[2] | float(0) if question[0] == name else 9999 }}"
           problem: >-
             {%- if wanted == 'end' and chosen.confirm and not 3 <= age <= 120 -%}
-              The {{ name }} is still on, nothing was changed yet. Anything unsaved on it would be lost. The last words of your answer must be this question, with nothing after it: Should I really shut down the {{ name }}?
+              The {{ name }} is still on, nothing was changed yet. Anything unsaved on it would be lost. The last words of your answer must be this question, with nothing after it: Should I really shut down the {{ name }}, yes or no?
             {%- endif -%}
       - if: "{{ problem | trim != '' and age > 120 }}"
         then:
@@ -235,7 +235,7 @@ script:
             message: >-
               {%- set question = states('input_text.glados_power_question').rpartition(' ') -%}
               {%- if question[0] and as_timestamp(now()) - question[2] | float(0) <= 120 -%}
-                The {{ question[0] }} is still on, nothing was changed yet. The last words of your answer must be this question, with nothing after it: Should I really shut down the {{ question[0] }}?
+                The {{ question[0] }} is still on, nothing was changed yet. The last words of your answer must be this question, with nothing after it: Should I really shut down the {{ question[0] }}, yes or no?
               {%- else -%}
                 {%- for name, d in devices.items() -%}
                   {%- set state = states(d.entity) if d.entity | default('') else 'missing' -%}

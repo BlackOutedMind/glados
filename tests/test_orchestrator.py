@@ -173,6 +173,18 @@ class Speech(unittest.IsolatedAsyncioTestCase):
                 audio += AudioChunk.from_event(event).audio
         self.assertEqual(audio, b"\0\0" * 4410)
 
+    async def test_wyoming_beeps_after_a_question(self):
+        lengths = []
+        for text in ("Hello.", "Really? Fine.", "Should I? "):
+            client = await self.wyoming(speech.TtsServer, [await FakeVoice().start(self)], Synthesize(text=text).event())
+            audio = b""
+            while not AudioStop.is_type((event := await client.read_event()).type):
+                if AudioChunk.is_type(event.type):
+                    audio += AudioChunk.from_event(event).audio
+            lengths.append(len(audio) // 2)
+        self.assertEqual(lengths[:2], [4410, 4410])
+        self.assertAlmostEqual(lengths[2], 4410 + 0.3 * 44100, delta=5)
+
     async def test_wyoming_hearing(self):
         fmt = {"rate": 16000, "width": 2, "channels": 1}
         events = [Transcribe(language="pt").event(), AudioStart(**fmt).event(),
@@ -257,6 +269,17 @@ class Chat(unittest.IsolatedAsyncioTestCase):
                 return
             await asyncio.sleep(0.05)
         self.fail("it never happened")
+
+    async def test_repeats_an_open_question(self):
+        ask = "Should I really shut down the PS3, yes or no?"
+        messages = [{"role": "user", "content": "PS3 off"}, {"role": "tool", "content": f"The last words must be this question: {ask}"},
+                    {"role": "assistant", "content": ask}, {"role": "user", "content": "Hey GLaDOS?"}]
+        tools = [{"function": {"name": "device_power", "parameters": {"properties": {"device": {"type": "string"}}}}}]
+        for stream in (True, False):
+            response = await self.client.post("/api/chat", json={"model": "glados", "messages": messages, "tools": tools, "stream": stream})
+            answer = json.loads(await response.text())
+            self.assertEqual((answer["message"]["content"], answer["done"]), (ask, True))
+        self.assertEqual(self.ollama.requests, [])
 
     async def test_a_phone_that_only_speaks(self):
         host, port = await FakeVoice().start(self)
@@ -645,6 +668,16 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("".join(p["message"]["content"] for p in pieces), "")
         later = toolcalls.Offer({"tools": tools, "messages": [*said, {"role": "tool", "content": told}, {"role": "user", "content": "No"}]})
         self.assertIsNone(later.question)
+
+    def test_only_her_name_is_no_answer(self):
+        user = lambda text: {"role": "user", "content": text}   # noqa: E731
+        asked = [user("PS3 off"), {"role": "tool", "content": "The last words must be this question: Really, yes or no?"},
+                 {"role": "assistant", "content": "Really, yes or no?"}]
+        self.assertEqual(toolcalls.still_asked([*asked, user("Hey GLaDOS?")]), "Really, yes or no?")
+        self.assertEqual(toolcalls.still_asked([*asked, user("GLaDOS."), {"role": "assistant", "content": "Really, yes or no?"},
+                                                user("Hey, Gladys")]), "Really, yes or no?")
+        for messages in ([*asked, user("Hey GLaDOS, yes")], [*asked, user("No"), user("Hey GLaDOS")], [user("Hey GLaDOS")], asked, []):
+            self.assertIsNone(toolcalls.still_asked(messages))
 
     async def test_asks_again_for_missing_arguments(self):
         off, asked, answer = "intent__HassTurnOff", [], {"name": ["Lamp"]}

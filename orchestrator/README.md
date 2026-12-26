@@ -6,7 +6,7 @@ The one address that everything else talks to. It runs on the management server,
 | --- | --- |
 | 11434 | Ollama's API (`/api/...`), OpenAI's (`/v1/...`), speech, and a small web page to talk to her |
 | 8765 | the same |
-| 10200 | Wyoming speech, for Home Assistant |
+| 10200 | Wyoming speech, for Home Assistant. Beeps after a question, since its phones then listen for an answer without a sound of their own |
 | 10300 | Wyoming speech-to-text, for Home Assistant |
 
 ## Install

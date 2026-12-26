@@ -278,6 +278,10 @@ class Orchestrator:
 
         headers = {k: v for k, v in request.headers.items() if k.lower() not in HOP_HEADERS}
         offer = toolcalls.Offer(body) if body and path == "/api/chat" and body.get("tools") else None
+        if offer and (question := toolcalls.still_asked(body.get("messages") or [])):
+            answer = {"model": body["model"], "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                      "message": toolcalls.as_message([], question), "done": True, "done_reason": "stop"}
+            return web.Response(text=json.dumps(answer) + "\n", content_type="application/x-ndjson" if body.get("stream", True) else "application/json")
         problems = []
         for node in self.llm_nodes(exact):
             data = self.request_for(node, path, body, exact) if body else raw
