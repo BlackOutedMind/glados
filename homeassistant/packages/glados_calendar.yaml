@@ -74,7 +74,7 @@ script:
           text:
       until:
         name: Until
-        description: "When it ends, or how long it takes. Leave out unless they said it."
+        description: "When it ends, or how long it takes, in their own words, such as 4 PM or half an hour. Leave out unless they said it."
         example: "5 PM"
         required: false
         selector:

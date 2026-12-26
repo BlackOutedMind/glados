@@ -126,7 +126,8 @@ CALENDAR_TOOLS = [
          "dinner with Ana on Friday at 8' or 'bota o aniversário do Leo dia 3 de março'.", ["title", "when"],
          title=text("Short, such as Dentist or Leo's birthday"),
          when=text("Day and start time in their own words, such as Tuesday at 3 PM, March 3, or every Monday at 6 PM"),
-         until=text("When it ends, or how long it takes. Leave out unless they said it"), place=text("Leave out unless they said it"),
+         until=text("When it ends, or how long it takes, in their own words, such as 4 PM or half an hour. Leave out unless they said it"),
+         place=text("Leave out unless they said it"),
          calendar=text("Leave out unless they named one of their calendars")),
     tool("change_calendar_event", "Move or change an event in their Google Calendar. For 'move the dentist to Thursday' or 'push the meeting "
          "back an hour'.", ["event"], event=text(_EVENT), day=text(_DAY),

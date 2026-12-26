@@ -479,7 +479,7 @@ ACTIONS.update({
                            ' "I have dinner with Ana on Friday at 8" or "add Leo\'s birthday on March 3".',
                            {"title": {"type": "string", "description": "Short, e.g. Dentist or Leo's birthday"},
                             "when": {"type": "string", "description": "Day and start time in their own words, e.g. Tuesday at 3 PM, March 3, or every Monday at 6 PM"},
-                            "until": {"type": "string", "description": "When it ends, or how long it takes. Leave out unless they said it"},
+                            "until": {"type": "string", "description": "When it ends, or how long it takes, in their own words, e.g. 4 PM or half an hour. Leave out unless they said it"},
                             "place": {"type": "string", "description": "Leave out unless they said it"},
                             "calendar": {"type": "string", "description": "Leave out unless they named one of their calendars"}}, ["title", "when"]),
     "change_calendar_event": ("change_calendar_event", 'Move or change an event in the user\'s Google Calendar, for "move the dentist to Thursday",'
