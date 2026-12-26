@@ -9,7 +9,7 @@ A sarcastic assistant for a homelab: chat, voice, a Discord bot, music, a todo l
 | [`voice/`](voice/README.md) | each GPU machine | Her speech and her hearing |
 | [`phone/`](phone/README.md) | an Android phone | Optional: her speech on a fast phone, so no computer has to do it |
 | [`openwebui/`](openwebui/README.md) | management script | Her personality, tools and speech settings for Open WebUI |
-| [`bot/`](bot/README.md) | management server | Discord: talk, calls, game nights, memes |
+| [`bot/`](bot/README.md) | management server | Discord: talk, calls, game nights, memes, and Grafana's critical alerts |
 | [`music/`](music/README.md) | Tesla P4 VM | Music from the library, Spotify and the radio |
 | [`todo/`](todo/README.md) | Tesla P4 VM | Your Home Assistant to-do lists, the weather and the receiver's inputs, for chat and Discord |
 | [`homeassistant/`](homeassistant/README.md) | Home Assistant | Voice assistant, with scripts for music, tasks, the weather and the receiver |
@@ -34,7 +34,7 @@ Chat goes to the Tesla P4 first and speech to the desktop first, so with both fr
 
 ## Security
 
-The orchestrator, node and voice ports have no login. Anyone on your network can talk to her, but not change or delete models. Keep these ports off the internet. The todo list and the music need a token.
+The orchestrator, node and voice ports have no login. Anyone on your network can talk to her, but not change or delete models. Keep these ports off the internet. The todo list, the music and the alerts need a token.
 
 Settings and secrets go in `.env` files, which git ignores.
 

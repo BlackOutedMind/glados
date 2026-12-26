@@ -21,6 +21,7 @@ import discord
 import yt_dlp
 from discord.ext import commands, tasks
 
+import alerts
 import brat
 import days
 import polls
@@ -108,6 +109,10 @@ class Settings:
         self.minecraft_guilds = {int(g) for g in get("MINECRAFT_GUILDS").split(",") if g.strip()}
         self.minecraft_language = get("MINECRAFT_LANGUAGE", "Brazilian Portuguese")
         self.minecraft_batch = number("MINECRAFT_BATCH_SECONDS", "5")
+        self.alert_token, self.alert_speak_url = get("ALERT_TOKEN"), get("ALERT_SPEAK_URL")
+        self.alert_users = {int(u) for u in get("ALERT_USERS").split(",") if u.strip()} or self.todo_users
+        self.alert_severities = {v.strip().lower() for v in get("ALERT_SEVERITIES", "critical").split(",") if v.strip()}
+        self.alert_repeat = number("ALERT_REPEAT_HOURS", "12")
 
 
 def chunks(text, size=2000):
@@ -147,7 +152,7 @@ class Glados(commands.Bot):
         self.history = collections.defaultdict(lambda: collections.deque(maxlen=settings.history))
         self.turns = collections.defaultdict(asyncio.Lock)   # one message at a time per channel
         self.wake = wake_pattern(settings.wake_words)
-        self.minecraft = None
+        self.minecraft = self.alerts = None
         self.profile_checked = False
 
     async def setup_hook(self):
@@ -162,8 +167,13 @@ class Glados(commands.Bot):
         if s.reactor_url:
             self.minecraft = Minecraft(self, s.reactor_url, s.reactor_token, s.minecraft_batch)
             self.following = asyncio.create_task(self.minecraft.follow())
+        if s.alert_token and s.alert_users:
+            self.alerts = alerts.Alerts(self, s.alert_token, s.alert_users, s.alert_severities, s.alert_speak_url, s.alert_repeat)
+            await self.alerts.start()
 
     async def close(self):
+        if self.alerts:
+            await self.alerts.stop()
         for call in list(self.calls.values()):
             await call.leave()
         await super().close()

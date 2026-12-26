@@ -1,0 +1,32 @@
+# Says Grafana's critical alerts out loud. The Discord bot (bot/alerts.py) sends the words here.
+# Copy to <Home Assistant config>/packages/. See homeassistant/README.md. With other phones, change the entity ids.
+#
+# Needs in secrets.yaml:   glados_alert_webhook: "<a long random text, the end of ALERT_SPEAK_URL in bot/.env>"
+automation:
+  - id: glados_speak_alert
+    alias: GLaDOS says critical alerts
+    mode: queued
+    max: 5
+    triggers:
+      - trigger: webhook
+        webhook_id: !secret glados_alert_webhook
+        allowed_methods: [POST]
+        local_only: true
+    conditions:
+      - condition: time   # nobody is woken up; the Discord message comes at any hour
+        after: "09:00:00"
+        before: "22:00:00"
+      - condition: template
+        value_template: "{{ trigger.json.message | default('') | length > 0 }}"
+    actions:
+      - variables:
+          phone: >
+            {{ ['assist_satellite.oneplus_assist_satellite', 'assist_satellite.android_voice_assistant_assist_satellite']
+               | select('has_value') | first | default('') }}
+      - condition: template
+        value_template: "{{ phone != '' }}"
+      - action: assist_satellite.announce
+        target:
+          entity_id: "{{ phone }}"
+        data:
+          message: "{{ trigger.json.message[:500] }}"

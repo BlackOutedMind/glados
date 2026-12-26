@@ -36,6 +36,17 @@ If your user id isn't 1000, set `BOT_UID` and `BOT_GID`.
 - **Encrypted calls:** Discord encrypts every call end to end, and discord.py can't receive sound. `hearing.py` does that itself. `davey` stays at 0.1.7: discord.py 2.7.1 doesn't work properly with 0.2. If she can't decrypt a call for a while, she leaves and rejoins.
 - **Links** for `!learn` must be from YouTube, and downloads never fetch other addresses, so nobody can point her at your home network.
 
+## Grafana alerts
+
+She sends you a direct message when a critical alert starts and when it's over: a line of hers, with Grafana's own facts under it. If her model is slow or down, you get the facts with a stock line. With `homeassistant/packages/glados_alerts.yaml` she also says new ones out loud between 9:00 and 22:00.
+
+1. In `.env`, set `ALERT_TOKEN` to a long random text, such as from `openssl rand -hex 32`. Alerts go to the people in `TODO_USERS`, unless you set `ALERT_USERS`. Each must share a server with her and accept direct messages from its members. Then `docker compose up -d --build`.
+2. In Grafana, under Alerting > Contact points, add one of the type **Webhook**: URL `http://192.168.1.110:8772/alerts`, and under the optional settings the authorization header scheme `Bearer` with the token as credentials. Press **Test**: she should write to you.
+3. Under Alerting > Notification policies, add a policy for `severity = critical` that goes to this contact point. Turn on **Continue matching** if other contact points should still get these alerts.
+4. Give the rules that matter the label `severity` = `critical`, and a summary in plain words.
+
+Alerts with another severity are ignored, and ones without any are passed on, since you sent them here. Grafana repeats alerts that go on; she repeats them at most every 12 hours. She can't warn you when Grafana, the bot or their machine is down, so keep a second contact point for that.
+
 ## Settings
 
 All optional.
@@ -62,4 +73,7 @@ All optional.
 | `BRAT_FONT`, `BRAT_BLUR`, `BRAT_SOFTNESS` | | |
 | `TODO_URL`, `TODO_TOKEN`, `TODO_USERS` | | `http://192.168.1.140:8771`, the token from `todo/.env`, and your Discord user id (comma-separated for more people). Without all three she has no todo list, no weather and no receiver |
 | `REACTOR_URL`, `REACTOR_TOKEN`, `MINECRAFT_GUILDS` | | The Minecraft service, and the server ids it's linked to |
+| `ALERT_TOKEN`, `ALERT_USERS` | | For Grafana's alerts, see above. Discord user ids, comma-separated |
+| `ALERT_SEVERITIES`, `ALERT_REPEAT_HOURS`, `ALERT_PORT` | `critical`, `12`, `8772` | Severities to pass on, comma-separated, or `*` for all |
+| `ALERT_SPEAK_URL` | | Home Assistant's webhook for saying alerts out loud: `http://192.168.1.110:8123/api/webhook/<secret>` |
 | `MINECRAFT_LANGUAGE`, `MINECRAFT_BATCH_SECONDS` | `Brazilian Portuguese`, `5` | |

@@ -57,6 +57,8 @@ voice:                    # see voice/README.md
 
 openwebui: http://192.168.1.140:6700     # its Ollama address is the orchestrator's
 
+alerts: http://192.168.1.110:8772/alerts  # bot/; Grafana sends its critical alerts here
+
 music: http://192.168.1.140:8780         # music/; Discord, Home Assistant, Open WebUI and Minecraft call it
 
 todo:

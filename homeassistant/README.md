@@ -72,6 +72,20 @@ She finds an input by a few words: "steam" is `Steam Deck`, and "network" is `NE
 
 Chat and Discord use the same scripts through `todo/`. With more than one receiver, write yours in the file. `prompt.md` has two lines about the receiver. Leave them out if you don't set this up.
 
+## Critical alerts
+
+She says Grafana's critical alerts out loud between 9:00 and 22:00, on the first phone that is online. Set up the alerts in [`bot/`](../bot/README.md#grafana-alerts) first.
+
+1. Copy `packages/glados_alerts.yaml` to the `packages` folder (steps 1 and 2 under Music). Check the entity ids and hours in it.
+2. Make a long random text, such as with `openssl rand -hex 32`. Put it in `secrets.yaml`:
+
+   ```yaml
+   glados_alert_webhook: "<random text>"
+   ```
+
+   and in the bot's `.env`: `ALERT_SPEAK_URL=http://192.168.1.110:8123/api/webhook/<random text>`. Anyone on your network who knows it can make her talk.
+3. Check the configuration, restart Home Assistant, and recreate the bot with `docker compose up -d`.
+
 ## Music
 
 Needs `music/` running.
