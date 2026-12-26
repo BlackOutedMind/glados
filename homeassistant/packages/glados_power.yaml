@@ -71,10 +71,9 @@ script:
             PS3:
               words: [playstation, "3", three]
               entity: "{{ integration_entities('ps3') | select('match', 'media_player\\.') | first | default('') }}"
-              # Other firmware (CEX, HEN) ignores the wake signal. Without a start, she says that she can't turn it on.
-              start: >-
-                {%- set console = integration_entities('ps3') | select('match', 'media_player\\.') | first | default('') -%}
-                {{ 'script.glados_ps3_wake' if console and device_attr(console, 'sw_version') | string | regex_search('PEX|DEX', ignorecase=true) else '' }}
+              # Remove this line if your firmware has no Wake On LAN: then she says that she can't turn it on.
+              # The firmware's name can't tell, since webMAN calls PEX "CEX".
+              start: script.glados_ps3_wake
               confirm: true
       - variables:
           asked: "{{ device | default('', true) | string | trim }}"

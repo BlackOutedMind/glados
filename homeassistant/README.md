@@ -147,7 +147,7 @@ She turns the desktop, a PlayStation 4 and a PS3 on and off, and says which are 
 
 **The PS3**
 
-This needs custom firmware or PS3HEN with webMAN MOD, and the [PlayStation 3 integration](https://github.com/SDR3078/ps3-home-assistant). Turning it off works with that alone. The wake signal needs PEX or DEX firmware (on any other, she says that she can't turn it on), where **Wake On LAN** is in the debug settings, and the console in standby (red light). Its fan may then keep running in standby. The integration's own setup can stay without a startup script: the package has one.
+This needs custom firmware or PS3HEN with webMAN MOD, and the [PlayStation 3 integration](https://github.com/SDR3078/ps3-home-assistant). Turning it off works with that alone. The wake signal needs PEX or DEX firmware (with any other, remove the PS3's `start` line from the package, and she says that she can't turn it on), where **Wake On LAN** is in the debug settings, and the console in standby (red light). Its fan may then keep running in standby. The integration's own setup can stay without a startup script: the package has one.
 
 If it wakes after you turn it off with the controller, but not after she did, update webMAN MOD: older versions shut down in a way that loses the wake signal.
 
