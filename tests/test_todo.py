@@ -49,6 +49,10 @@ class FakeHome:
             return {"service_response": {"message": f"The receiver is now on {body['input']}."}}
         if path == "/api/services/script/glados_receiver_power?return_response":
             return {"service_response": {"message": f"The receiver is now {body['power']}."}}
+        if path == "/api/services/script/glados_device_power?return_response":
+            return {"service_response": {"message": f"The {body['device']} is now {body['power']}."}}
+        if path == "/api/services/script/glados_device_status?return_response":
+            return {"service_response": {"message": "The desktop is on."}}
         if path == "/api/conversation/process":
             return {"response": {"speech": {"plain": {"speech": f"{body['agent_id']} did: {body['text']}"}}}}
         action = path.rpartition("/")[2]
@@ -172,6 +176,15 @@ class Http(Base):
         self.assertEqual(status, 500)
         self.assertIn("may not have switched", body["error"])
 
+    def test_computers(self):
+        self.assertEqual(self.call("/device_status", b"{}"), (200, {"result": "The desktop is on."}))
+        self.assertEqual(self.call("/device_power", b'{"device": "PS4", "power": "off"}'), (200, {"result": "The PS4 is now off."}))
+        self.assertIn("No device was given", self.call("/device_power", b'{"power": "off"}')[1]["result"])
+        self.fake.down = True
+        status, body = self.call("/device_power", b'{"device": "PS4", "power": "off"}')
+        self.assertEqual(status, 500)
+        self.assertIn("unknown whether", body["error"])
+
     def test_control_home(self):
         ask = lambda: self.call("/control_home", b'{"request": "Lights off", "conversation": "discord-7"}')   # noqa: E731
         self.assertIn("HA_AGENT", ask()[1]["result"])   # no assistant yet
@@ -180,6 +193,8 @@ class Http(Base):
         self.assertEqual(ask()[1]["result"], "conversation.other did: Lights off")
         self.fake.data["conversation.ollama"] = ("GLaDOS 3.5", [])
         self.assertEqual(ask()[1]["result"], "conversation.ollama did: Lights off")
+        self.assertIn("device_power", self.call("/control_home", b'{"request": "Shut down the desktop"}')[1]["result"])
+        self.assertIn("did: Desktop lamp off", self.call("/control_home", b'{"request": "Desktop lamp off"}')[1]["result"])
         self.assertIn("No request", self.call("/control_home", b"{}")[1]["result"])
         self.fake.down = True
         status, body = ask()

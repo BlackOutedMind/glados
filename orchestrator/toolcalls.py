@@ -22,6 +22,7 @@ RECEIVER = re.compile(r"(?:the |my )?(?:avr|a v r|(?:av |a/v )?receiver|home the
 # "I like the way you kiss me on Spotify" is a song, but she takes it for a remark. Not questions, and not other wishes about the music.
 SONG = re.compile(r"(?!(?:what|which|who|why|how|when|where|is|are|do|does|did|can|could|was|stop|pause|next|skip|mute|turn|don't|dont|i (?:hate|love|like) (?:it|this|that|music|songs?)\b)\b)"
                   r"(?:play )?(.+?) (?:on|from) spotify[\s.!]*", re.I)
+COMPUTER = re.compile(r"(?:the |my )?(?:desktop|computer|pc|workstation|ps ?[34]|play ?station(?: ?[34])?)", re.I)
 NOT_DONE = "I named a tool and did not use it, so nothing has changed. Ask me again."
 
 
@@ -247,10 +248,27 @@ class Offer:
                 return script, {"power": power}
         return name, arguments
 
+    def _computer(self, name, arguments):
+        """The same for computers and consoles. And she can't answer herself when she was told to ask a person whether to shut one down."""
+        script = next((n for n in self.names if n.rpartition("__")[2] in ("device_power", "glados_device_power")), None)
+        if not script or not isinstance(arguments, dict):
+            return name, arguments
+        power = {"HassTurnOn": "on", "HassTurnOff": "off"}.get(name.rpartition("__")[2]) if name else None
+        device = str(arguments.get("name") or "").strip()
+        if power and COMPUTER.fullmatch(device) and "light" not in (arguments.get("domain") or []):
+            name, arguments = script, {"device": device, "power": power}
+        # Reading the status instead changes nothing, and tells her again what to ask.
+        status = script.removesuffix("power") + "status"
+        if name == script and arguments.get("power") == "off" and status in self.names and any(
+                made == script and isinstance(earlier, dict) and earlier.get("power") == "off"
+                and str(earlier.get("device")).lower() == str(arguments.get("device")).lower() for made, earlier in self.made):
+            return status, {}
+        return name, arguments
+
     def _each(self, name, arguments):
         """One call for each device when she lists several in one."""
         arguments = self._fit(name, arguments)
-        name, arguments = self._receiver(name, arguments)
+        name, arguments = self._computer(*self._receiver(name, arguments))
         several = arguments.get("name") if isinstance(arguments, dict) else None
         if isinstance(several, list) and several and self.types.get(name, {}).get("name") == "string":
             return [(name, {**arguments, "name": one}) for one in several]
