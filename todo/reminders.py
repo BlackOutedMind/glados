@@ -106,7 +106,7 @@ class Reminders:
             self.data["waiting"].append({"id": self.data["count"], **new})
             self.save()
         self.changed.set()
-        return f'Reminder set: "{about}", {self.describe(new, now)}.'
+        return f'Reminder set: "{about}", {self.describe(new, now)}. Say the day and time in your answer.'
 
     def waiting(self):
         """[{id, text, category}], the next one first. The category says when."""

@@ -1,6 +1,6 @@
 # GLaDOS todo list
 
-Your tasks are in Home Assistant's to-do lists, one list per category: Home, Work, Projects, Errands. You can edit them in its app and dashboards, and by voice (`homeassistant/README.md`). `server.py` is a small service that lets Open WebUI and the Discord bot use the same lists.
+Also her reminders, your Google Calendar, and more, see below. Your tasks are in Home Assistant's to-do lists, one list per category: Home, Work, Projects, Errands. You can edit them in its app and dashboards, and by voice (`homeassistant/README.md`). `server.py` is a small service that lets Open WebUI and the Discord bot use the same lists.
 
 A task without a category goes to Home. If you name a category that doesn't exist, she makes a new list for it. Finished tasks stay in their list, ticked off.
 
@@ -89,6 +89,33 @@ JELLYSEERR_USER=<optional, the number of a Jellyseerr user>
 - A show means all its seasons that are still missing, without the specials. For more than 5, she asks first. "Season 2", "seasons 1 to 3" and "the latest season" work too.
 - If it's already in the library or already requested, she says so, and requests nothing. She never requests 4K.
 - She can't cancel a request. Do that in Jellyseerr.
+
+## Reminders
+
+"Remind me to call mom at 5", "in 20 minutes", "every Monday at 8". When it is time, she says it on the first phone at home that is online, and sends it as a Discord message.
+
+- For the voice, set up Reminders in `homeassistant/README.md`. For Discord, the bot needs `TODO_TOKEN` and `TODO_USERS`, and this service reaches it at `BOT_URL` (`http://192.168.1.110:8772`). Set `BOT_URL=` in `.env` to leave Discord out.
+- A reminder is said at the time you chose, at night too. If neither way works, she tries again every minute: out loud for 15 minutes, on Discord for a day. After a restart, what was missed comes late, and she says so.
+- A day without a time means 9:00. "At 5" is the next likely 5 o'clock, and she says which time she took. "Remind me again in 10 minutes" is about the last one.
+- Repeats go by days, weeks, months and years, not by hours. To change a reminder, cancel it and set a new one.
+- The time zone is the one in Home Assistant. The reminders are in the Docker volume `glados-todo_data`, so `docker compose down -v` deletes them.
+
+## Google Calendar
+
+She reads your calendar, adds events and people's dates ("add Leo's birthday on March 3" comes back every year), moves, changes and deletes. She reads every calendar that is ticked in Google Calendar, shared ones too, and writes to your own unless you name another. She never sends invitations or notices to guests. Deleted events stay in Google Calendar's trash for 30 days.
+
+This needs your own access at Google. It is free, and works only for the account you create it with.
+
+1. Open [Google's page for personal apps](https://console.cloud.google.com/auth/overview/personal) with the account that has your calendar. Choose **Desktop app**, tick **Use this client for an AI-powered agent**, accept the terms, press **Continue**, then **Download JSON**.
+2. Switch on the [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com) for the new project (`personal-mode-app` unless you renamed it).
+3. On the computer with your browser, in this folder: `python3 google_login.py`. It takes the file from your downloads, opens Google's page, and shows three lines after you allow both permissions.
+4. Put the lines in `.env` here, then `docker compose up -d --build`. With them, anyone can change your calendar, so delete the downloaded file and keep `.env` private.
+
+An app in this personal mode needs no review by Google, and its login [doesn't end after 7 days](https://support.google.com/cloud/answer/15549945) as it does for apps in testing. It does end if she doesn't use it for six months or you withdraw it in [your Google account](https://myaccount.google.com/connections). Then she says so: run step 3 again.
+
+- She tells you what she did with the day and time, since a small model or a microphone can get words wrong. "Dinner at 8" is in the evening, "at 5" is in the afternoon, and for the rest say AM or PM.
+- An event without an end lasts an hour. Moving a repeating event moves only that one. Deleting can be for all of them.
+- 3/4 can be March or April, so she asks. Say the month's name.
 
 ## Good to know
 

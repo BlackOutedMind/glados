@@ -10,6 +10,6 @@ services:
     environment:
       HOME: /tmp                                 # yt-dlp's cache
     ports:
-      - "${ALERT_PORT:-8772}:8772"               # Grafana's alerts; closed unless ALERT_TOKEN is set
+      - "${ALERT_PORT:-8772}:8772"               # reminders and Grafana's alerts; closed without TODO_TOKEN and ALERT_TOKEN
     volumes:
       - ${BOT_DATA:-./data}:/app/data

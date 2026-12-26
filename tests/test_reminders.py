@@ -34,6 +34,7 @@ class Reminders(unittest.TestCase):
     def open(self):
         self.reminders = reminders.Reminders(self.path, self.zone, self.say, self.send, lambda: self.time)
         self.list = server.TodoList(None)
+        self.list.read = lambda *_: []   # no tasks
         self.list.reminders = self.reminders
 
     def zone(self):
@@ -57,7 +58,7 @@ class Reminders(unittest.TestCase):
         return self.reminders.tick()
 
     def test_once(self):
-        self.assertEqual(self.list.set_reminder("to call mom.", "at 5"), 'Reminder set: "call mom.", today at 5 PM.')
+        self.assertEqual(self.list.set_reminder("to call mom.", "at 5"), 'Reminder set: "call mom.", today at 5 PM. Say the day and time in your answer.')
         self.assertIn("already set", self.list.set_reminder("Call mom.", "5 pm"))
         self.assertEqual(self.later(hours=2, minutes=59, seconds=50), 10)
         self.assertEqual(self.said, [])
@@ -118,7 +119,7 @@ class Reminders(unittest.TestCase):
                                       ("the oven", "someday", "can't be read")):
             with self.subTest(said), self.assertRaisesRegex(when.Unclear, question):
                 self.list.set_reminder(about, said)
-        self.assertEqual(self.list.set_reminder("pay rent", "tomorrow"), 'Reminder set: "pay rent", tomorrow at 9 AM.')
+        self.assertEqual(self.list.set_reminder("pay rent", "tomorrow"), 'Reminder set: "pay rent", tomorrow at 9 AM. Say the day and time in your answer.')
 
     def test_cancel(self):
         with self.assertRaisesRegex(server.Problem, "no reminders"):

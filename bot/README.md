@@ -49,6 +49,10 @@ She sends you a direct message when a critical alert starts and when it's over: 
 
 Alerts with another severity are ignored, and ones without any are passed on, since you sent them here. Grafana repeats alerts that go on; she repeats them at most every 12 hours. She can't warn you when Grafana, the bot or their machine is down, so keep a second contact point for that.
 
+## Reminders and calendar
+
+The people in `TODO_USERS` can say "remind me to call mom at 5" anywhere. When it is time, `todo/` hands the reminder to port 8772 here, with `TODO_TOKEN` as the password, and she sends it to them in a direct message. Reading and cancelling reminders, and your Google Calendar, only work in **direct messages**. Rebuild `todo/` first.
+
 ## Settings
 
 All optional.
@@ -73,7 +77,7 @@ All optional.
 | `MEME_PERMISSION` | `everyone` | Or `manage_messages`, for `!meme` |
 | `MEME_MAX_SECONDS`, `MEME_MAX_COUNT`, `MEME_COOLDOWN_SECONDS` | `30`, `200`, `60` | |
 | `BRAT_FONT`, `BRAT_BLUR`, `BRAT_SOFTNESS` | | |
-| `TODO_URL`, `TODO_TOKEN`, `TODO_USERS` | | `http://192.168.1.140:8771`, the token from `todo/.env`, and your Discord user id (comma-separated for more people). Without all three she has no todo list, no weather, no receiver, no computers and consoles, and no home control. Music at home also needs `MUSIC_URL` and `MUSIC_TOKEN` |
+| `TODO_URL`, `TODO_TOKEN`, `TODO_USERS` | | `http://192.168.1.140:8771`, the token from `todo/.env`, and your Discord user id (comma-separated for more people). Without all three she has no todo list, no reminders, no calendar, no weather, no receiver, no computers and consoles, and no home control. Music at home also needs `MUSIC_URL` and `MUSIC_TOKEN` |
 | `REACTOR_URL`, `REACTOR_TOKEN`, `MINECRAFT_GUILDS` | | The Minecraft service, and the server ids it's linked to |
 | `ALERT_TOKEN`, `ALERT_USERS` | | For Grafana's alerts, see above. Discord user ids, comma-separated |
 | `ALERT_SEVERITIES`, `ALERT_REPEAT_HOURS`, `ALERT_PORT` | `critical`, `12`, `8772` | Severities to pass on, comma-separated, or `*` for all |

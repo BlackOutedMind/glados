@@ -84,9 +84,10 @@ TODO_TOOLS = [
     tool("remove_todo", "Delete a task that won't be done from their list. For 'delete the dentist from my list'.",
          ["item"], item=text(_ITEM), category=text(_CATEGORY)),
     tool("set_reminder", "Set a reminder for them. For 'remind me to call mom at 5', 'remind me about the oven in 20 minutes' or 'me lembra "
-         "de pagar a conta amanhã às 9'. It is sent to them in private and said out loud at their home. If no time was given, ask for it.",
-         ["about", "when"], about=text("What to do, without the time, such as call mom"),
-         when=text("Day and time in their own words, such as tomorrow at 9, in 20 minutes, or every Monday at 8 PM. Never work out a date yourself")),
+         "de pagar a conta amanhã às 9'. It is sent to them in private and said out loud at their home.",
+         ["about"], about=text("What to do, without the time, such as call mom"),
+         when=text("Day and time in their own words, such as tomorrow at 9, in 20 minutes, or every Monday at 8 PM. Never work out a "
+                   "date yourself. Leave out if they gave none")),
     tool("get_weather", "Read the weather now and the forecast for the coming days, at their home or in any city. For 'will it rain "
          "tomorrow?' or 'como tá o tempo em Lisboa?'.",
          place=text("Leave out for their home. Only if they named a city: its full English name, such as Lisbon")),

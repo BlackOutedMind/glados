@@ -1,6 +1,6 @@
 # Home Assistant
 
-Makes her the voice assistant, and gives her the to-do lists, music, the weather forecast, the receiver, shows on a Fire TV, power for computers and consoles, and requests for movies and shows. Tested with Home Assistant 2026.12.2.
+Makes her the voice assistant, and gives her the to-do lists, reminders, your calendar, music, the weather forecast, the receiver, shows on a Fire TV, power for computers and consoles, and requests for movies and shows. Tested with Home Assistant 2026.12.2.
 
 ## Voice and chat
 
@@ -44,6 +44,16 @@ The lists are Home Assistant's own, one per category. Chat and Discord use the s
 5. Under Settings > Voice assistants > Expose, expose the scripts **Add a task**, **Read the tasks**, **Finish a task** and **Delete a task**, and **stop exposing the to-do lists themselves**. With the lists exposed, she also gets Home Assistant's own to-do tools. In a test those left finished tasks open while she claimed they were done.
 
 `prompt.md` tells her how to use the scripts. Leave its four to-do lines out if you don't set this up.
+
+## Reminders and calendar
+
+Needs `todo/`, see Reminders and Google Calendar in its README.
+
+1. Copy `packages/glados_reminders.yaml` and `packages/glados_calendar.yaml` to the `packages` folder (steps 1 and 2 under Music). They use the same `glados_todo_auth` as the to-do list. Check the phones' entity ids at the end of the first one.
+2. Check the configuration, and restart Home Assistant.
+3. Under Settings > Voice assistants > Expose, expose the scripts **Set a reminder**, **Read the reminders**, **Cancel a reminder**, **Read the calendar**, **Add a calendar event**, **Change a calendar event** and **Delete a calendar event**. Don't expose **GLaDOS says a reminder**.
+
+`prompt.md` has five lines about them. Leave them out if you don't set this up.
 
 ## Weather
 

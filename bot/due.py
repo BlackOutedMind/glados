@@ -16,7 +16,7 @@ THINK_SECONDS = 15        # a reminder shouldn't wait for a model to load
 FALLBACK = ["You asked me to remember this, because you can't.", "I have kept my part of the arrangement. Now it's your turn.",
             "Your memory has been outsourced to me. You're welcome.", "I counted the seconds. All of them."]
 INSTRUCTIONS = ("The owner of this house asked you to remind them of something, and it is time. Say one or two short sentences to them, in English, "
-                "that go with the reminder. The reminder itself is shown and read out beside your words, so don't repeat a time and don't add "
+                "that go with the reminder. The reminder itself is shown and read out before your words, so don't repeat it or its time, and don't add "
                 "facts. It is theirs to do, not yours.")
 
 

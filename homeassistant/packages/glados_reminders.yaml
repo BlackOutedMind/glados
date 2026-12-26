@@ -30,9 +30,9 @@ script:
           text:
       when:
         name: When
-        description: "Day and time in the user's own words, such as tomorrow at 9, in 20 minutes, or every Monday at 8 PM."
+        description: "Day and time in the user's own words, such as tomorrow at 9, in 20 minutes, or every Monday at 8 PM. Leave out if they gave none."
         example: "tomorrow at 9"
-        required: true
+        required: false
         selector:
           text:
     sequence:

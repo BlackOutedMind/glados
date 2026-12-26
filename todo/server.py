@@ -194,6 +194,29 @@ class TodoList:
             raise Problem(f'"{text}" matches more than one item. Nothing was changed. Ask which one: {options}')
         return matches[0]
 
+    def elsewhere(self, text, but):
+        """"Cancel the dentist" can be about a task, a reminder or an event, and she tries only one of them. Says where it is."""
+        places = {
+            "list": ("It is a task on the to-do list, so remove it there", lambda: [i for i in self.read() if not i["done"]]),
+            "reminders": ("It is a reminder, so cancel that", lambda: self.reminders.waiting() if self.reminders else []),
+            "calendar": ("It is in the calendar, so delete it there", lambda: self.calendar.coming() if self.calendar else []),
+        }
+        for name, (hint, items) in places.items():
+            if name == but:
+                continue
+            try:
+                found = self.find(items(), text)
+            except (Problem, OSError, gcal.SignInNeeded):
+                continue
+            return f' {hint}: {found["text"]} ({found["category"]}).'
+        return ""
+
+    def find_or_say_where(self, items, text, where, name):
+        try:
+            return self.find(items, text, where)
+        except Problem as e:
+            raise Problem(str(e) + ("" if "more than one" in str(e) else self.elsewhere(text, name))) from e
+
     # The actions. Each returns a sentence for the model.
 
     def add(self, item, category=None, description=None):
@@ -238,7 +261,7 @@ class TodoList:
             except Problem as e:
                 if "more than one" in str(e):
                     raise
-                found = self.find(items, tidy(item, "item"))
+                found = self.find_or_say_where(items, tidy(item, "item"), "on the list", "list")
             self.home.act("remove_item", found["entity"], item=found["id"])
         return f'Removed "{found["text"]}" from {found["category"]}.'
 
@@ -299,7 +322,7 @@ class TodoList:
     def cancel_reminder(self, about=None):
         waiting = self.need_reminders().waiting()
         if not waiting:
-            raise Problem("There are no reminders to cancel.")
+            raise Problem("There are no reminders to cancel." + (self.elsewhere(about, "reminders") if about else ""))
         if about and re.fullmatch(r"(?:all|every|everything|all of them)(?: (?:my |the )?reminders?)?", about.strip(), re.I):
             found = waiting
         elif len(waiting) == 1 and (not about or re.fullmatch(r"(?:it|this|that|the|my|last|reminder|\s)+", about, re.I)):
@@ -307,7 +330,7 @@ class TodoList:
         elif not about:
             raise Problem("Nothing was cancelled. Ask which one: " + "; ".join(f"{r['text']} ({r['category']})" for r in waiting[:10]))
         else:
-            found = [self.find(waiting, tidy(about, "reminder"), "among the reminders")]
+            found = [self.find_or_say_where(waiting, tidy(about, "reminder"), "among the reminders", "reminders")]
         self.reminders.drop({r["id"] for r in found})
         return "Cancelled: " + "; ".join(f'"{r["text"]}" ({r["category"]})' for r in found) + "."
 
@@ -327,7 +350,11 @@ class TodoList:
         return self.need_calendar().change(event, day, to, title, place)
 
     def delete_calendar_event(self, event, day=None, all=None):
-        return self.need_calendar().delete(event, day, str(all).lower() == "true")
+        calendar = self.need_calendar()
+        try:
+            return calendar.delete(event, day, str(all).lower() == "true")
+        except Problem as e:
+            raise Problem(str(e) + ("" if "more than one" in str(e) else self.elsewhere(event, "calendar"))) from e
 
     def control_home(self, request, conversation=None):
         # device_power asks a person before it shuts a computer down. Between two of her, one could answer the other.
@@ -428,13 +455,13 @@ ACTIONS = {
                       ["title"]),
 }
 
-WHEN_PARAM = {"type": "string", "description": "Day and time in the user's own words, e.g. tomorrow at 9, in 20 minutes, or every Monday at 8 PM"}
+WHEN_PARAM = {"type": "string", "description": "Day and time in the user's own words, e.g. tomorrow at 9, in 20 minutes, or every Monday at 8 PM. Leave out if they gave none"}
 EVENT_PARAM = {"type": "string", "description": "A few words of its title, as the user said them"}
 DAY_PARAM = {"type": "string", "description": "The day it is on now. Leave out unless they said it"}
 ACTIONS.update({
     "set_reminder": ("set_reminder", 'Set a reminder, for "remind me to call mom at 5", "remind me about the oven in 20 minutes" or "remind me'
                      ' every Monday to take out the trash". It is said out loud at home and sent on Discord when it is time.',
-                     {"about": {"type": "string", "description": "What to do, without the time, e.g. call mom"}, "when": WHEN_PARAM}, ["about", "when"]),
+                     {"about": {"type": "string", "description": "What to do, without the time, e.g. call mom"}, "when": WHEN_PARAM}, ["about"]),
     "list_reminders": ("list_reminders", 'Read the reminders that are set, for "what reminders do I have?".', {}, []),
     "cancel_reminder": ("cancel_reminder", 'Cancel a reminder, for "cancel the reminder about the oven" or "delete all my reminders".',
                         {"about": {"type": "string", "description": "A few words of it, or all"}}, ["about"]),

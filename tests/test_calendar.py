@@ -38,6 +38,7 @@ class Calendar(unittest.TestCase):
         self.fake = FakeGoogle(ZONE)
         self.addCleanup(self.fake.close)
         self.list = server.TodoList(None)
+        self.list.read = lambda *_: []   # no tasks
         google = gcal.Google("id", "secret", "R", self.fake.url, self.fake.url + "/token")
         self.list.calendar = gcal.Calendar(google, lambda: NOW, self.list.find)
         self.mine = self.fake.events["me@x"]
@@ -62,7 +63,7 @@ class Calendar(unittest.TestCase):
 
     def test_add(self):
         self.assertEqual(self.list.add_calendar_event("Dentist", "Tuesday at 3", place="Main Street 5"),
-                         'Added "Dentist": Tuesday, December 29, 3 PM to 4 PM.')
+                         'Added "Dentist": Tuesday, December 29, 3 PM to 4 PM.' + gcal.SAY_IT)
         self.assertEqual(self.mine[0]["start"], {"dateTime": "2026-12-29T15:00:00-05:00", "timeZone": "America/New_York"})
         self.assertEqual((self.mine[0]["location"], self.fake.wrote[0][2]), ("Main Street 5", {"sendUpdates": "none"}))
         self.assertIn("already", self.list.add_calendar_event("dentist", "Tuesday at 3 pm"))
@@ -72,7 +73,7 @@ class Calendar(unittest.TestCase):
         self.assertEqual(len(self.mine), 3)
 
     def test_dates_of_people(self):
-        self.assertEqual(self.list.add_calendar_event("Leo's birthday", "March 3"), 'Added "Leo\'s birthday": Wednesday, March 3, 2027, all day, every year.')
+        self.assertEqual(self.list.add_calendar_event("Leo's birthday", "March 3"), 'Added "Leo\'s birthday": Wednesday, March 3, 2027, all day, every year.' + gcal.SAY_IT)
         self.assertEqual((self.mine[0]["start"], self.mine[0]["end"], self.mine[0]["recurrence"]),
                          ({"date": "2027-03-03"}, {"date": "2027-03-04"}, ["RRULE:FREQ=YEARLY"]))
 
@@ -82,7 +83,7 @@ class Calendar(unittest.TestCase):
         self.assertIn("Thursday, December 31, 5 PM to 5:30 PM", self.list.change_calendar_event("dentist", to="at 5"))
         self.assertIn("6 PM to 6:30 PM", self.list.change_calendar_event("dentist", to="back an hour"))
         self.assertIn("Wednesday, December 30, 9 AM to 9:30 AM", self.list.change_calendar_event("dentist", "Thursday", "Wednesday at 9 am"))
-        self.assertIn('now called "Doctor"', self.list.change_calendar_event("dentist", title="Doctor"))
+        self.assertIn('is called "Doctor"', self.list.change_calendar_event("dentist", title="Doctor"))
         self.list.change_calendar_event("doctor", to="all day Tuesday")   # has no time of its own: the time stays
         self.assertEqual(self.mine[0]["start"]["dateTime"], "2026-12-29T09:00:00-05:00")
         with self.assertRaisesRegex(when.Unclear, "what should be different"):
@@ -120,6 +121,16 @@ class Calendar(unittest.TestCase):
             self.list.add_calendar_event("Party", "tomorrow at 8", calendar="Work")
         self.assertEqual(self.fake.wrote, [])
         self.assertIn("call the bank", self.list.delete_calendar_event("call", "Tuesday").lower())
+
+    def test_says_where_it_is_instead(self):
+        self.fake.put("me@x", "Haircut", at(28, 9), at(28, 10))
+        self.list.read = lambda *_: [{"text": "Milk", "category": "Home", "done": False}]
+        with self.assertRaisesRegex(server.Problem, "on the list.*in the calendar, so delete it there: Haircut .Monday"):
+            self.list.remove("haircut")
+        with self.assertRaisesRegex(server.Problem, "in the calendar.*a task on the to-do list.*Milk"):
+            self.list.delete_calendar_event("milk")
+        with self.assertRaisesRegex(server.Problem, 'matches "cheese".$'):
+            self.list.remove("cheese")
 
     def test_over_http(self):
         todo = server.make_server(self.list, "secret", ("127.0.0.1", 0))

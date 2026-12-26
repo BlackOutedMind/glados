@@ -22,6 +22,7 @@ MOST_READ = 40
 MONTHS_AHEAD = 13      # how far a named event is looked for
 EVENING = re.compile(r"\b(dinner|supper|party|drinks|bar|pub|concert|gig|movie|cinema|theat(?:er|re)|show|date night|jantar|festa|happy hour|cinema|filme)\b", re.I)
 YEARLY = re.compile(r"\b(birthday|anniversary|anivers[aá]rio|b-?day)\b", re.I)
+SAY_IT = " Say the day and the start time in your answer."   # so that the user notices when a time was misheard
 
 
 class SignInNeeded(Exception):
@@ -227,25 +228,25 @@ class Calendar:
         busy = [e["text"] for e in beside if not e["all_day"]] if not found.all_day else []
         return (f'Added "{title}": {self.describe(event, now)}' + (f", {when.say_repeat(found.repeat, begin)}" if found.repeat else "")
                 + ("" if target["primary"] else f", in the calendar {target['name']}") + "."
-                + (f" It is at the same time as {', '.join(busy[:3])}." if busy else ""))
+                + (f" It is at the same time as {', '.join(busy[:3])}." if busy else "") + SAY_IT)
+
+    def coming(self, day=None):
+        """The events of a day, or of the coming year. Of a repeating one, only the next time."""
+        now = self.now()
+        start, end = when.span(day, now) if day else (now, now + datetime.timedelta(days=31 * MONTHS_AHEAD))
+        items, series = [], set()
+        for event in self.events(start, end):
+            if not event["series"] or event["series"] not in series:
+                series.add(event["series"])
+                items.append({**event, "category": self.describe(event, now)})
+        return items
 
     def pick(self, title, day):
-        """The one event that is meant. Of a repeating one, the next time."""
-        now = self.now()
+        """The one event that is meant."""
         title = short(title, 200)
         if not title:
             raise when.Unclear("Nothing was changed. Ask which event they mean.")
-        if day:
-            start, end = when.span(day, now)
-        else:
-            start, end = now, now + datetime.timedelta(days=31 * MONTHS_AHEAD)
-        items, series = [], set()
-        for event in self.events(start, end):
-            if event["series"] and event["series"] in series:
-                continue
-            series.add(event["series"])
-            items.append({**event, "category": self.describe(event, now)})
-        event = self.find(items, title, f"in the calendar {'for ' + short(day) if day else 'from now on'}")
+        event = self.find(self.coming(day), title, f"in the calendar {'for ' + short(day) if day else 'from now on'}")
         if not event["calendar"]["writable"]:
             raise when.Unclear(f'Nothing was changed. "{event["text"]}" is in the calendar {event["calendar"]["name"]}, which can only be read.')
         return event
@@ -279,10 +280,10 @@ class Calendar:
         if not body:
             raise when.Unclear("Nothing was changed. Ask what should be different: the time, the title or the place.")
         self.google.call("PATCH", self.path(event["calendar"], event["id"]), body, sendUpdates="none")
-        name = f'"{event["text"]}"' + (f' is now called "{body["summary"]}", and' if new_title else "")
+        name = f'"{event["text"]}"' + (f' is called "{body["summary"]}", and' if new_title else "")
         where = f", at {body['location']}" if place else ""
         only = " Only this one was changed, not the others of the series." if event["series"] else ""
-        return f"Changed. {name} is {self.describe(event, now)}{where}.{only}"
+        return f"Changed. {name} is now on {self.describe(event, now)}{where}.{only}{SAY_IT}"
 
     def delete(self, title, day=None, every=False):
         event, now = self.pick(title, day), self.now()
