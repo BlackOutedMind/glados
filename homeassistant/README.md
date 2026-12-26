@@ -1,6 +1,6 @@
 # Home Assistant
 
-Makes her the voice assistant, and gives her the to-do lists, music, the weather forecast and the receiver. Tested with Home Assistant 2026.12.2.
+Makes her the voice assistant, and gives her the to-do lists, music, the weather forecast, the receiver and shows on a Fire TV. Tested with Home Assistant 2026.12.2.
 
 ## Voice and chat
 
@@ -71,6 +71,18 @@ For a receiver in the **Denon AVR Network Receivers** integration (Denon or Mara
 She finds an input by a few words: "steam" is `Steam Deck`, and "network" is `NET`. If two inputs fit, she asks which one. For your own words, rename the input on the receiver. If the receiver is off, she turns it on. Afterwards she reads the input back, because Home Assistant reports no error when the receiver refuses.
 
 Chat and Discord use the same scripts through `todo/`. With more than one receiver, write yours in the file. `prompt.md` has four lines about the receiver. Leave them out if you don't set this up.
+
+## Shows
+
+Opens Jellyfin on a Fire TV and starts what you name, with the receiver on the right input. Needs the scripts under Receiver, and `todo/`. New Fire TV sticks with Vega OS don't work, because Home Assistant can't control them.
+
+1. On the Fire TV, open Settings > My Fire TV > About and press the middle button seven times on its name. Then turn on **ADB debugging** under Developer Options. The address is under About > Network. Give it a fixed one in your router.
+2. In Home Assistant, add **Android Debug Bridge** with that address. The Fire TV asks for permission: tick "Always allow from this computer" and accept.
+3. Set up Shows in `todo/README.md`.
+4. Copy `packages/glados_watch.yaml` to the `packages` folder (steps 1 and 2 under Music), check the configuration, and restart Home Assistant.
+5. Under Settings > Voice assistants > Expose, expose the script **Watch a show**, and don't expose the Fire TV's media player.
+
+`prompt.md` has one line about shows. Leave it out if you don't set this up.
 
 ## Critical alerts
 

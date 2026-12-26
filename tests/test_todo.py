@@ -4,6 +4,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import sys
 import tempfile
 import threading
 import unittest
@@ -12,6 +13,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "todo"))
 spec = importlib.util.spec_from_file_location("todo_server", ROOT / "todo" / "server.py")
 todo = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(todo)

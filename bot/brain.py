@@ -91,6 +91,10 @@ TODO_TOOLS = [
          "the PlayStation' or 'muda a entrada pra TV'.", ["input"], input=text("The input in their own words")),
     tool("receiver_power", "Turn the receiver (the AVR, the home theater) at their home on or off. For 'turn off the AVR' or 'liga o "
          "receiver'.", ["power"], power=text("on or off", enum=["on", "off"])),
+    tool("watch_show", "Start a show or film from Jellyfin on the Fire TV at their home. For 'I want to watch a show', 'put on Breaking "
+         "Bad' or 'quero ver Alien'. Turns on the receiver and opens Jellyfin by itself. Not for music.",
+         show=text("The title in their own words. Leave out if they named none"),
+         season=number("Only if they named one"), episode=number("Only if they named one")),
 ]
 # In direct messages with the same people, music means the receiver at home, and she can reach the rest of the house.
 HOME_TOOLS = [

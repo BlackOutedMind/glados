@@ -43,9 +43,26 @@ docker compose run --rm -v /srv/glados/todo:/old:ro todo python server.py import
 
 This doesn't change the file, so keep it as a backup. Finished tasks aren't copied. Running it twice adds nothing twice, except tasks you finished in between.
 
+## Shows on the Fire TV
+
+"I want to watch a show" turns on the receiver and the Fire TV, switches to it and opens Jellyfin. With a title, the show starts: the next episode, from where you stopped, or the season and episode you name. Films work too. Set up Shows in `homeassistant/README.md` first, then:
+
+1. In Jellyfin, open Dashboard > API Keys and create one for GLaDOS. It has full access to Jellyfin, so keep it only in `.env`:
+
+   ```bash
+   JELLYFIN_KEY=<the key>
+   ```
+
+2. `docker compose up -d --build`
+
+On the Fire TV, Jellyfin has to be the official app, signed in, with a user it opens with by itself. "Next episode" is that user's. Without the key she can still open Jellyfin, but not pick a show.
+
+More settings in `.env`, if she needs them: `JELLYFIN_URL` (http://192.168.1.140:8096), `FIRE_TV_INPUT`, the receiver's input (Fire TV; `FireTV` fits too), and for more than one Fire TV, `FIRE_TV`, the entity id in Home Assistant, with `JELLYFIN_DEVICE`, the device name under Dashboard > Devices in Jellyfin.
+
 ## Good to know
 
 - `list_inputs`, `switch_receiver` and `receiver_power` use the scripts under Receiver in `homeassistant/README.md`. Without them she says that the inputs are unknown.
+- `watch_show` starts shows, see below.
 - The service also has `get_weather`, which reads the forecast from the script under Weather in `homeassistant/README.md`. Without that script she says the weather is unknown.
 - If Home Assistant or this service is off, she says that the list can't be reached.
 - Every to-do list in Home Assistant is a category here, a shopping list too.

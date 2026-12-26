@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GLaDOS's todo list, weather and receiver: a small HTTP service in front of Home Assistant.
+"""GLaDOS's todo list, weather, receiver and shows: a small HTTP service in front of Home Assistant.
 
 Open WebUI reads /openapi.json and offers the actions to her as tools; the
 Discord bot calls the same ones. Every category is a list in Home Assistant, so
@@ -23,6 +23,8 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+import watch
 
 DONE = "Done"
 MAX_TEXT = 200
@@ -135,8 +137,9 @@ class HomeAssistant:
 
 
 class TodoList:
-    def __init__(self, home, default_category="Home"):
+    def __init__(self, home, default_category="Home", cinema=None):
         self.home, self.default_category = home, default_category
+        self.cinema = cinema or watch.Cinema(home, None)
         self.lock = threading.Lock()
 
     @staticmethod
@@ -237,6 +240,12 @@ class TodoList:
     def receiver_power(self, power):
         return self.home.script("glados_receiver_power", timeout=75, power=tidy(power, "power"))
 
+    def watch_show(self, show=None, season=None, episode=None):
+        try:
+            return self.cinema.watch(show, season, episode)
+        except watch.Unclear as e:
+            raise Problem(str(e)) from e
+
     def control_home(self, request, conversation=None):
         return self.home.converse(tidy(request, "request"), conversation or "glados-discord")
 
@@ -309,6 +318,11 @@ ACTIONS = {
     "receiver_power": ("receiver_power", 'Turn the receiver on or off, for "turn on the AVR", "turn off the receiver" or "shut down the'
                        ' home theater". Those are three names for one device.',
                        {"power": {"type": "string", "enum": ["on", "off"]}}, ["power"]),
+    "watch_show": ("watch_show", 'Start a show or film from Jellyfin on the Fire TV, for "I want to watch a show", "put on Breaking Bad" or'
+                   ' "play the movie Alien". Turns on the receiver and opens Jellyfin by itself. Not for music.',
+                   {"show": {"type": "string", "description": "The title in the user's own words. Leave out if they named none"},
+                    "season": {"type": "integer", "description": "Only if they named one"},
+                    "episode": {"type": "integer", "description": "Only if they named one"}}, []),
 }
 
 # Only for the Discord bot, so not in openapi(): Open WebUI has no need to ask her to ask herself.
@@ -321,6 +335,7 @@ FAILED = {
     "list_inputs": "Home Assistant did not answer properly. The receiver's inputs are unknown.",
     "switch_receiver": "Home Assistant did not answer properly. The receiver may not have switched.",
     "receiver_power": "Home Assistant did not answer properly. The receiver may not have changed.",
+    "watch_show": "Home Assistant did not answer properly. The show may not have started.",
 }
 
 
@@ -409,6 +424,10 @@ if __name__ == "__main__":
         sys.exit(f"Set {' and '.join(missing)}.")
     todo_list = TodoList(HomeAssistant(os.environ["HA_URL"], os.environ["HA_TOKEN"]),
                          os.environ.get("TODO_DEFAULT_CATEGORY") or "Home")
+    key = os.environ.get("JELLYFIN_KEY")
+    todo_list.cinema = watch.Cinema(
+        todo_list.home, watch.Jellyfin(os.environ.get("JELLYFIN_URL") or "http://192.168.1.140:8096", key) if key else None,
+        os.environ.get("FIRE_TV") or "", os.environ.get("FIRE_TV_INPUT") or "Fire TV", os.environ.get("JELLYFIN_DEVICE") or "")
     if sys.argv[1:2] == ["import"] and len(sys.argv) == 3:
         sys.exit(1 if import_markdown(todo_list, sys.argv[2]) else 0)
     if sys.argv[1:]:
