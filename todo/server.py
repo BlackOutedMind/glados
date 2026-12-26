@@ -247,9 +247,9 @@ class TodoList:
     def receiver_power(self, power):
         return self.home.script("glados_receiver_power", timeout=75, power=tidy(power, "power"))
 
-    def watch_show(self, show=None, season=None, episode=None):
+    def watch_show(self, show=None, kind=None, season=None, episode=None):
         try:
-            return self.cinema.watch(show, season, episode)
+            return self.cinema.watch(show, season, episode, kind)
         except watch.NotFound as e:
             # Home Assistant only listens for the answer if hers ends with the question.
             ask = " The last words of your answer must be this question, with nothing after it: Should I request it?" if self.jellyseerr else ""
@@ -350,7 +350,8 @@ ACTIONS = {
                        {"power": {"type": "string", "enum": ["on", "off"]}}, ["power"]),
     "watch_show": ("watch_show", 'Start a show or film from Jellyfin on the Fire TV, for "I want to watch a show", "put on Breaking Bad" or'
                    ' "play the movie Alien". Turns on the receiver and opens Jellyfin by itself. Not for music.',
-                   {"show": {"type": "string", "description": "The title in the user's own words, e.g. Breaking Bad, or the movie Alien if they said movie. Leave out if they named none"},
+                   {"show": {"type": "string", "description": "The title in the user's own words. Leave out if they named none"},
+                    "kind": {"type": "string", "enum": ["movie", "show"], "description": "movie if they said movie or film. Otherwise leave out"},
                     "season": {"type": "integer", "description": "Only if they named one"},
                     "episode": {"type": "integer", "description": "Only if they named one"}}, []),
     "check_servers": ("check_servers", 'Read how the user\'s servers and services are doing, from Grafana: alerts, what is down, disks and'

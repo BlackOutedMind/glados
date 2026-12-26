@@ -10,7 +10,7 @@ rest_command:
     headers:
       Authorization: !secret glados_todo_auth
     content_type: "application/json"
-    payload: "{{ {'show': show, 'season': season, 'episode': episode} | to_json }}"
+    payload: "{{ {'show': show, 'kind': kind, 'season': season, 'episode': episode} | to_json }}"
     timeout: 150          # the receiver and the Fire TV may have to turn on first
 
 script:
@@ -23,11 +23,19 @@ script:
     fields:
       show:
         name: Title
-        description: The show or film in the user's own words, such as Breaking Bad, or the movie Alien if they said movie. Leave out if they named none.
+        description: The show or film in the user's own words, such as Breaking Bad. Leave out if they named none.
         example: Breaking Bad
         required: false
         selector:
           text:
+      kind:
+        name: Kind
+        description: movie if they said movie or film, show if they said show or series. Otherwise leave out.
+        example: movie
+        required: false
+        selector:
+          select:
+            options: ["movie", "show"]
       season:
         name: Season
         description: Only if they named one.
@@ -50,6 +58,7 @@ script:
       - action: rest_command.glados_watch_show
         data:
           show: "{{ show | default('', true) }}"
+          kind: "{{ kind | default('', true) }}"
           season: "{{ season | default('', true) }}"
           episode: "{{ episode | default('', true) }}"
         response_variable: answer

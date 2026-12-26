@@ -37,9 +37,10 @@ def plain(title):
     return " ".join(NUMBERS.get(w, w) for w in found if w not in ("the", "a", "an"))
 
 
-def understand(show, season=None, episode=None):
+def understand(show, season=None, episode=None, kind=None):
     """(title, season, episode, kind) from what the model passed, which may hold all of it in one text."""
-    text, kind = " ".join(str(show or "").split()), None
+    text = " ".join(str(show or "").split())
+    kind = {"movie": "Movie", "show": "Series"}.get(kind)
 
     def number(value):
         value = str(value if value is not None else "").strip().casefold()
@@ -58,7 +59,7 @@ def understand(show, season=None, episode=None):
             text = (text[:match.start()] + " " + text[match.end():]).strip(" ,")
     text = re.sub(r"\s+(?:on|in|from) (?:the |my )?(?:jellyfin|fire ?tv|tv|home theat(?:er|re)|avr|receiver)$", "", text, flags=re.I)
     if match := re.match(r"(?:(?:the|a|an|some) )?(movie|film|show|series|tv show)s?\b\s*(?:called |named )?", text, re.I):
-        kind = "Movie" if match[1].casefold() in ("movie", "film") else "Series"
+        kind = kind or ("Movie" if match[1].casefold() in ("movie", "film") else "Series")
         rest = text[match.end():]
         if rest or not match[0].casefold().startswith("the "):
             text = rest
@@ -121,7 +122,7 @@ class Jellyfin:
     def session(self, device=""):
         """The app on the Fire TV, if it is open, connected and signed in. The one used last, if there are several."""
         found = [s for s in self.call("/Sessions") if s.get("SupportsMediaControl") and s.get("UserId")
-                 and (device.casefold() == s.get("DeviceName", "").casefold() if device else "android tv" in s.get("Client", "").casefold())]
+                 and (device.casefold() == (s.get("DeviceName") or "").casefold() if device else "android tv" in (s.get("Client") or "").casefold())]
         return max(found, key=lambda s: s.get("LastActivityDate") or "", default=None)
 
     def episode(self, series, user, season=None, episode=None):
@@ -197,8 +198,8 @@ class Cinema:
             print(f"Receiver: {e}", flush=True)
             answer.append("The receiver did not answer, so its input may be wrong.")
 
-    def watch(self, show=None, season=None, episode=None):
-        title, season, episode, kind = understand(show, season, episode)
+    def watch(self, show=None, season=None, episode=None, kind=None):
+        title, season, episode, kind = understand(show, season, episode, kind)
         if not self.lock.acquire(blocking=False):
             raise Unclear("A show is being started already. Wait a moment.")
         try:

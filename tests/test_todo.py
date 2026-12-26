@@ -223,7 +223,7 @@ class Http(Base):
         self.list.jellyseerr = object()
         self.assertTrue(self.call("/watch_show", b'{"show": "Dark"}')[1]["result"].endswith("Should I request it?"))
         self.list.cinema.watch = lambda *asked: f"Now playing: {asked}"
-        self.assertEqual(self.call("/watch_show", b'{"show": "Dark", "season": 2}')[1]["result"], "Now playing: ('Dark', 2, None)")
+        self.assertEqual(self.call("/watch_show", b'{"show": "Dark", "season": 2}')[1]["result"], "Now playing: ('Dark', 2, None, None)")
 
     def test_control_home(self):
         ask = lambda: self.call("/control_home", b'{"request": "Lights off", "conversation": "discord-7"}')   # noqa: E731

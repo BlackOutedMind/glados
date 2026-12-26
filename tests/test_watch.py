@@ -56,7 +56,7 @@ class Server(watch.Jellyfin):
         if path == "/Sessions":
             app = {"Id": "tv", "Client": "Jellyfin for Android TV", "DeviceName": "Fire", "UserId": "u", "SupportsMediaControl": True,
                    "LastActivityDate": "2026-12-26", "NowPlayingItem": {"Id": self.played}}
-            return [{**app, "Id": "browser", "Client": "Jellyfin Web"}, {**app, "Id": "old", "SupportsMediaControl": False}] + [app] * self.signed_in
+            return [{"Id": "nameless", "SupportsMediaControl": True, "UserId": "u"}, {**app, "Id": "browser", "Client": "Jellyfin Web"}, {**app, "Id": "old", "SupportsMediaControl": False}] + [app] * self.signed_in
         if path == "/Shows/NextUp":
             return {"Items": self.next_up}
         if path.endswith("/Episodes"):
@@ -84,6 +84,7 @@ class Titles(unittest.TestCase):
             with self.subTest(said):
                 self.assertEqual(watch.understand(said), meant)
         self.assertEqual(watch.understand("Fargo", "2", 3.0)[:3], ("Fargo", 2, 3))
+        self.assertEqual(watch.understand("Fargo", kind="movie"), ("Fargo", None, None, "Movie"))
 
     def test_finds_the_title(self):
         for said, kind, found in (("breaking bad", None, "Breaking Bad"), ("braking bed", None, "Breaking Bad"), ("pokemon", None, "Pokémon"),

@@ -94,7 +94,8 @@ TODO_TOOLS = [
          "receiver'.", ["power"], power=text("on or off", enum=["on", "off"])),
     tool("watch_show", "Start a show or film from Jellyfin on the Fire TV at their home. For 'I want to watch a show', 'put on Breaking "
          "Bad' or 'quero ver Alien'. Turns on the receiver and opens Jellyfin by itself. Not for music.",
-         show=text("The title in their own words, such as Breaking Bad, or the movie Alien if they said movie. Leave out if they named none"),
+         show=text("The title in their own words. Leave out if they named none"),
+         kind=text("movie if they said movie or film. Otherwise leave out", enum=["movie", "show"]),
          season=number("Only if they named one"), episode=number("Only if they named one")),
     tool("check_servers", "Read how their own servers and services at home are doing, from Grafana: alerts, what is down, disks and memory. For "
          "'how are my servers?', 'is anything down?' or 'como estão os servidores?'. Not for this Discord server."),
