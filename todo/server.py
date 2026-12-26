@@ -331,7 +331,7 @@ ACTIONS = {
                        {"power": {"type": "string", "enum": ["on", "off"]}}, ["power"]),
     "watch_show": ("watch_show", 'Start a show or film from Jellyfin on the Fire TV, for "I want to watch a show", "put on Breaking Bad" or'
                    ' "play the movie Alien". Turns on the receiver and opens Jellyfin by itself. Not for music.',
-                   {"show": {"type": "string", "description": "The title in the user's own words. Leave out if they named none"},
+                   {"show": {"type": "string", "description": "The title in the user's own words, e.g. Breaking Bad, or the movie Alien if they said movie. Leave out if they named none"},
                     "season": {"type": "integer", "description": "Only if they named one"},
                     "episode": {"type": "integer", "description": "Only if they named one"}}, []),
     "device_power": ("device_power", 'Turn a computer or a game console on or off, for "turn on my computer", "shut down the desktop" or'

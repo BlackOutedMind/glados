@@ -93,7 +93,7 @@ TODO_TOOLS = [
          "receiver'.", ["power"], power=text("on or off", enum=["on", "off"])),
     tool("watch_show", "Start a show or film from Jellyfin on the Fire TV at their home. For 'I want to watch a show', 'put on Breaking "
          "Bad' or 'quero ver Alien'. Turns on the receiver and opens Jellyfin by itself. Not for music.",
-         show=text("The title in their own words. Leave out if they named none"),
+         show=text("The title in their own words, such as Breaking Bad, or the movie Alien if they said movie. Leave out if they named none"),
          season=number("Only if they named one"), episode=number("Only if they named one")),
     tool("device_power", "Turn a computer or a game console at their home on or off. For 'turn on my computer', 'turn off the PS4' or "
          "'desliga meu pc'. Not for the receiver. If it asks whether to really shut it down, ask them, and call it again only after "

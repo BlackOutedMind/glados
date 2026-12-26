@@ -23,7 +23,7 @@ script:
     fields:
       show:
         name: Title
-        description: The show or film in the user's own words, such as Breaking Bad. Leave out if they named none.
+        description: The show or film in the user's own words, such as Breaking Bad, or the movie Alien if they said movie. Leave out if they named none.
         example: Breaking Bad
         required: false
         selector:
