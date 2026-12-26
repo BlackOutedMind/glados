@@ -74,15 +74,14 @@ Chat and Discord use the same scripts through `todo/`. With more than one receiv
 
 ## Computers and consoles
 
-She turns the desktop and a PlayStation 4 on and off, and says which are on. Before she shuts down the desktop she asks, and only a second request within two minutes does it. The question is kept in Home Assistant, not left to the model.
+She turns the desktop, a PlayStation 4 and a PS3 on and off, and says which are on. Before she shuts down the desktop or the PS3 she asks, and only a second request within two minutes does it. The question is kept in Home Assistant, not left to the model.
 
 | | On | Off |
 |---|---|---|
 | Desktop | Wake on LAN, over the network cable | Shuts down over SSH, with a key that can do nothing else |
 | PlayStation 4 | Only from rest mode | Goes to rest mode |
-| PS3 | No | No |
-
-The PS3 has a "Remote Start" for the PSP and Vita, but turns itself off again when no Remote Play connection follows. If it is a slim model with "Control for HDMI" on, it may turn off together with the receiver.
+| PS3 with webMAN MOD | Only with a startup script that works for your model | Shuts down |
+| PS3 without it | No | No |
 
 **The desktop**
 
@@ -100,11 +99,15 @@ The PS3 has a "Remote Start" for the PSP and Vita, but turns itself off again wh
 1. On the console, under Settings > Power Save Settings > Set Features Available in Rest Mode, turn on **Stay Connected to the Internet** and **Enable Turning On PS4 from Network**.
 2. In Home Assistant, add **Sony PlayStation 4** and follow it. It needs the PS4 Second Screen app on a phone once, and the code under Settings > Mobile App Connection Settings > Add Device.
 
+**The PS3**
+
+This needs custom firmware or PS3HEN with webMAN MOD, and the [PlayStation 3 integration](https://github.com/SDR3078/ps3-home-assistant). Turning it off works with that alone. To turn it on, its setup asks for a script of yours: Wake on LAN for consoles whose firmware has it (PEX, DEX), or for a slim or super slim with "Control for HDMI" on, one that switches the TV or receiver to its input. Without a script, she says that she can't start it.
+
 **Then**
 
 1. Copy `packages/glados_power.yaml` to the `packages` folder (steps 1 and 2 under Music). Your devices and what you call them are in it. Remove what you don't have.
 2. Check the configuration, and restart Home Assistant. It has to run with Docker's host network, or the wake signal doesn't leave the container.
-3. Under Settings > Voice assistants > Expose, expose the scripts **Computer and console power** and **Computers and consoles**. Don't expose `switch.glados_desktop` or the PlayStation itself, or she can skip the question.
+3. Under Settings > Voice assistants > Expose, expose the scripts **Computer and console power** and **Computers and consoles**. Don't expose `switch.glados_desktop`, the PlayStations or **GLaDOS power signal**, or she can skip the question.
 
 `prompt.md` has two lines about this. Leave them out if you don't set this up. Chat and Discord use the same scripts through `todo/`. The servers aren't in the list, because she runs on them.
 
