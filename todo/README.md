@@ -45,10 +45,11 @@ This doesn't change the file, so keep it as a backup. Finished tasks aren't copi
 
 ## Good to know
 
-- `list_inputs` and `switch_receiver` use the scripts under Receiver inputs in `homeassistant/README.md`. Without them she says that the inputs are unknown.
+- `list_inputs`, `switch_receiver` and `receiver_power` use the scripts under Receiver in `homeassistant/README.md`. Without them she says that the inputs are unknown.
 - The service also has `get_weather`, which reads the forecast from the script under Weather in `homeassistant/README.md`. Without that script she says the weather is unknown.
 - If Home Assistant or this service is off, she says that the list can't be reached.
 - Every to-do list in Home Assistant is a category here, a shopping list too.
 - Only Open WebUI admins can use the lists until you give others access to the "GLaDOS todo list" connection in the admin settings.
 - Gemma sometimes writes the call out as text (`add_todo{...}`) and claims it's done. The orchestrator turns that into a real call, so connect Open WebUI through it. Keep `temperature` low in `openwebui/chat.toml` too: at 1.0 she skipped half the calls.
-- Other settings in `.env`: `TODO_PORT` (8771) and `TODO_DEFAULT_CATEGORY` (Home). If you change the port, change `url` in `openwebui/chat.toml` too.
+- `control_home` is only for the Discord bot. It passes a request to her voice assistant in Home Assistant, which can use everything you exposed to Assist. If you have several assistants and none, or more than one, has GLaDOS in its name, set `HA_AGENT` to the right one, such as `conversation.glados`.
+- Other settings in `.env`: `TODO_PORT` (8771), `TODO_DEFAULT_CATEGORY` (Home) and `HA_AGENT`. If you change the port, change `url` in `openwebui/chat.toml` too.

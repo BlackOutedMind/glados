@@ -545,10 +545,30 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
         # The same in real calls, whole and streamed. The caller knows no light__HassTurnOff.
         for call, right in [(("light__HassTurnOff", {"area": "Office"}), (off, {"area": "Office", "domain": ["light"]})),
                             (("HassTurnOff", {"area": "Office"}), (off, {"area": "Office"})), (("other", {"a": 1}), ("other", {"a": 1}))]:
-            whole = (await toolcalls.fix_whole({"message": toolcalls.as_message([call])}, offer))["message"]
+            with self.assertLogs("glados-orchestrator") as logged:
+                whole = (await toolcalls.fix_whole({"message": toolcalls.as_message([call])}, offer))["message"]
+            self.assertIn(call[0], logged.output[0])
             pieces = await self.stream("", offer, call)
             for calls in (whole["tool_calls"], [c for p in pieces for c in p["message"].get("tool_calls", [])]):
                 self.assertEqual([(c["function"]["name"], c["function"]["arguments"]) for c in calls], [right])
+
+    async def test_receiver_by_any_name(self):
+        off, script = "intent__HassTurnOff", "script__glados_receiver_power"
+        tools = [{"function": {"name": off, "parameters": {"properties": {"name": {"type": "string"}, "domain": {"type": "array"}}}}},
+                 {"function": {"name": script, "parameters": {"properties": {"power": {"type": "string"}}}}}]
+        offer, without = toolcalls.Offer({"tools": tools}), toolcalls.Offer({"tools": tools[:1]})
+        for arguments, right in [   # the first two are Gemma's own
+                ({"domain": ["switch"], "name": "home theater"}, (script, {"power": "off"})),
+                ({"device_class": ["receiver"], "domain": ["audio"], "name": "AVR"}, (script, {"power": "off"})),
+                ({"device_class": ["tv", "speaker", "receiver"], "domain": ["switch"], "name": "all"}, (script, {"power": "off"})),
+                ({"device_class": ["tv", "receiver"], "name": "Bedroom TV"}, (off, {"device_class": ["tv", "receiver"], "name": "Bedroom TV"})),
+                ({"name": "Home theater lamp"}, (off, {"name": "Home theater lamp"})),
+                ({"name": "Home theater", "domain": ["light"]}, (off, {"name": "Home theater", "domain": ["light"]}))]:
+            with self.subTest(arguments):
+                for pieces in (await self.stream("", offer, (off, arguments)), await self.stream(off + json.dumps(arguments), offer)):
+                    self.assertEqual([(c["function"]["name"], c["function"]["arguments"]) for p in pieces
+                                      for c in p["message"].get("tool_calls", [])], [right])
+                self.assertEqual(without._each(off, arguments), [(off, arguments)])
 
     async def test_asks_again_for_missing_arguments(self):
         off, asked, answer = "intent__HassTurnOff", [], {"name": ["Lamp"]}

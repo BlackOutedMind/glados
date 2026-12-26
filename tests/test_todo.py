@@ -47,6 +47,10 @@ class FakeHome:
             return {"service_response": {"message": "The receiver is on, and its input is TV."}}
         if path == "/api/services/script/glados_switch_receiver?return_response":
             return {"service_response": {"message": f"The receiver is now on {body['input']}."}}
+        if path == "/api/services/script/glados_receiver_power?return_response":
+            return {"service_response": {"message": f"The receiver is now {body['power']}."}}
+        if path == "/api/conversation/process":
+            return {"response": {"speech": {"plain": {"speech": f"{body['agent_id']} did: {body['text']}"}}}}
         action = path.rpartition("/")[2]
         if action == "get_items?return_response":
             return {"service_response": {e: {"items": [dict(i) for i in self.data[e][1]]} for e in body["entity_id"]}}
@@ -161,11 +165,26 @@ class Http(Base):
     def test_receiver(self):
         self.assertEqual(self.call("/list_inputs", b"{}"), (200, {"result": "The receiver is on, and its input is TV."}))
         self.assertEqual(self.call("/switch_receiver", b'{"input": "Tuner"}'), (200, {"result": "The receiver is now on Tuner."}))
+        self.assertEqual(self.call("/receiver_power", b'{"power": "off"}'), (200, {"result": "The receiver is now off."}))
         self.assertIn("No input was given", self.call("/switch_receiver", b"{}")[1]["result"])
         self.fake.down = True
         status, body = self.call("/switch_receiver", b'{"input": "Tuner"}')
         self.assertEqual(status, 500)
         self.assertIn("may not have switched", body["error"])
+
+    def test_control_home(self):
+        ask = lambda: self.call("/control_home", b'{"request": "Lights off", "conversation": "discord-7"}')   # noqa: E731
+        self.assertIn("HA_AGENT", ask()[1]["result"])   # no assistant yet
+        self.fake.data["conversation.home_assistant"] = ("Home Assistant", [])
+        self.fake.data["conversation.other"] = ("Jarvis", [])
+        self.assertEqual(ask()[1]["result"], "conversation.other did: Lights off")
+        self.fake.data["conversation.ollama"] = ("GLaDOS 3.5", [])
+        self.assertEqual(ask()[1]["result"], "conversation.ollama did: Lights off")
+        self.assertIn("No request", self.call("/control_home", b"{}")[1]["result"])
+        self.fake.down = True
+        status, body = ask()
+        self.assertEqual(status, 500)
+        self.assertIn("unknown whether", body["error"])
 
     def test_home_assistant_is_off(self):
         self.fake.down = True

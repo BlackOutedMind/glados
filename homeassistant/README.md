@@ -1,6 +1,6 @@
 # Home Assistant
 
-Makes her the voice assistant, and gives her the to-do lists, music, the weather forecast and the receiver's inputs. Tested with Home Assistant 2026.12.2.
+Makes her the voice assistant, and gives her the to-do lists, music, the weather forecast and the receiver. Tested with Home Assistant 2026.12.2.
 
 ## Voice and chat
 
@@ -60,17 +60,17 @@ When you name another city, the script finds it and its forecast at Open-Meteo d
 
 `prompt.md` has one line about the weather. Leave it out if you don't set this up.
 
-## Receiver inputs
+## Receiver
 
-For a receiver in the **Denon AVR Network Receivers** integration (Denon or Marantz). Without this she can play music on it, but not switch its input.
+For a receiver in the **Denon AVR Network Receivers** integration (Denon or Marantz). Without this she can play music on it, but not switch its input, and she can only turn it on or off by the name it has in Home Assistant.
 
 1. Copy `packages/glados_receiver.yaml` to the `packages` folder (steps 1 and 2 under Music).
-2. Check the configuration, then reload **Scripts** under Developer tools > YAML.
-3. Under Settings > Voice assistants > Expose, expose the scripts **Receiver inputs** and **Switch the receiver input**.
+2. Copy `custom_sentences/en/glados_music.yaml` as well (see Music), check the configuration, then restart Home Assistant.
+3. Under Settings > Voice assistants > Expose, expose the scripts **Receiver inputs**, **Switch the receiver input** and **Receiver power**, and **stop exposing the receiver's own media players**, the HEOS one too. The scripts do everything she needs with it. With the players exposed as well, she sees one receiver as two or three devices with different names, and doesn't know which of them "the AVR" is.
 
 She finds an input by a few words: "steam" is `Steam Deck`, and "network" is `NET`. If two inputs fit, she asks which one. For your own words, rename the input on the receiver. If the receiver is off, she turns it on. Afterwards she reads the input back, because Home Assistant reports no error when the receiver refuses.
 
-Chat and Discord use the same scripts through `todo/`. With more than one receiver, write yours in the file. `prompt.md` has two lines about the receiver. Leave them out if you don't set this up.
+Chat and Discord use the same scripts through `todo/`. With more than one receiver, write yours in the file. `prompt.md` has four lines about the receiver. Leave them out if you don't set this up.
 
 ## Critical alerts
 
@@ -107,6 +107,6 @@ Needs `music/` running.
 4. Check the configuration under Developer tools, and restart Home Assistant.
 5. Under Settings > Voice assistants > Expose, expose the scripts **Play music**, **Stop music**, **What is playing** and **Receiver volume**. She can't use them before that.
 
-Short sentences such as "stop the music", "what's playing?" and "set the volume to 30" are in `custom_sentences/` and skip the model, so they answer at once. They also replace Home Assistant's own commands for them, which know no limit for the volume and pause each of the receiver's players separately. This needs "Prefer handling commands locally" in the voice assistant's settings; without it, she uses the scripts herself.
+Short sentences such as "stop the music", "what's playing?", "set the volume to 30" and "turn off the AVR" are in `custom_sentences/` and skip the model, so they answer at once. They also replace Home Assistant's own commands for them, which know no limit for the volume and pause each of the receiver's players separately. This needs "Prefer handling commands locally" in the voice assistant's settings; without it, she uses the scripts herself.
 
 The scripts return what happened, so automations can use them too.
