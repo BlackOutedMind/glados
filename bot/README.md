@@ -42,9 +42,10 @@ If your user id isn't 1000, set `BOT_UID` and `BOT_GID`.
 She sends you a direct message when a critical alert starts and when it's over: a line of hers, with Grafana's own facts under it. If her model is slow or down, you get the facts with a stock line. With `homeassistant/packages/glados_alerts.yaml` she also says new ones out loud between 9:00 and 22:00.
 
 1. In `.env`, set `ALERT_TOKEN` to a long random text, such as from `openssl rand -hex 32`. Alerts go to the people in `TODO_USERS`, unless you set `ALERT_USERS`. Each must share a server with her and accept direct messages from its members. Then `docker compose up -d --build`.
-2. In Grafana, under Alerting > Contact points, add one of the type **Webhook**: URL `http://192.168.1.110:8772/alerts`, and under the optional settings the authorization header scheme `Bearer` with the token as credentials. Press **Test**: she should write to you.
-3. Under Alerting > Notification policies, add a policy for `severity = critical` that goes to this contact point. Turn on **Continue matching** if other contact points should still get these alerts.
-4. Give the rules that matter the label `severity` = `critical`, and a summary in plain words.
+2. Set up Grafana's side with [`grafana/`](../grafana/README.md). It adds a starter set of critical alerts too.
+
+   Or by hand: under Alerting > Contact points, add a **Webhook** with the URL `http://192.168.1.110:8772/alerts`, the authorization header scheme `Bearer` and the token as credentials. Then add a notification policy for `severity = critical` that goes there, with **Continue matching** on, and give the rules that matter the label `severity` = `critical` and a summary in plain words.
+3. Press **Test** at the contact point: she should write to you.
 
 Alerts with another severity are ignored, and ones without any are passed on, since you sent them here. Grafana repeats alerts that go on; she repeats them at most every 12 hours. She can't warn you when Grafana, the bot or their machine is down, so keep a second contact point for that.
 

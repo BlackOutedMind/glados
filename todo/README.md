@@ -43,6 +43,12 @@ docker compose run --rm -v /srv/glados/todo:/old:ro todo python server.py import
 
 This doesn't change the file, so keep it as a backup. Finished tasks aren't copied. Running it twice adds nothing twice, except tasks you finished in between.
 
+## Server overview
+
+"How are my servers?" gives a few sentences: the alerts that are firing, what is down, the fullest disks and the memory in use. It reads Grafana, and Prometheus through it, so Prometheus needs no open port.
+
+Run `grafana/apply.py`, which prints the line `GRAFANA_TOKEN=...` for `.env`, then `docker compose up -d --build`. The token can only look. Set `GRAFANA_URL` if it isn't `http://192.168.1.110:3000`, and `IGNORE_SERVICES` to the names of services that may be down. For voice, see Servers in `homeassistant/README.md`.
+
 ## Good to know
 
 - `list_inputs`, `switch_receiver` and `receiver_power` use the scripts under Receiver in `homeassistant/README.md`. Without them she says that the inputs are unknown.

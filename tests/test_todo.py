@@ -4,6 +4,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import sys
 import tempfile
 import threading
 import unittest
@@ -12,6 +13,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "todo"))   # server.py imports overview.py
 spec = importlib.util.spec_from_file_location("todo_server", ROOT / "todo" / "server.py")
 todo = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(todo)
@@ -184,6 +186,14 @@ class Http(Base):
         status, body = self.call("/device_power", b'{"device": "PS4", "power": "off"}')
         self.assertEqual(status, 500)
         self.assertIn("unknown whether", body["error"])
+
+    def test_servers(self):
+        self.assertIn("not set up yet", self.call("/check_servers", b"{}")[1]["result"])
+        self.list.servers = todo.Servers("http://127.0.0.1:1", "x")   # nothing listens there
+        with contextlib.redirect_stdout(io.StringIO()):
+            status, body = self.call("/check_servers", b"{}")
+        self.assertEqual(status, 500)
+        self.assertIn("servers is unknown", body["error"])
 
     def test_control_home(self):
         ask = lambda: self.call("/control_home", b'{"request": "Lights off", "conversation": "discord-7"}')   # noqa: E731

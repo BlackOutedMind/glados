@@ -11,4 +11,7 @@ services:
       HA_URL: ${HA_URL:-http://192.168.1.110:8123}
       HA_TOKEN: ${HA_TOKEN:?Set HA_TOKEN in todo/.env, a long-lived access token from Home Assistant}
       TODO_DEFAULT_CATEGORY: ${TODO_DEFAULT_CATEGORY:-Home}
+      GRAFANA_URL: ${GRAFANA_URL:-http://192.168.1.110:3000}
+      GRAFANA_TOKEN: ${GRAFANA_TOKEN:-}      # for "how are my servers?", from grafana/apply.py
+      IGNORE_SERVICES: ${IGNORE_SERVICES:-}  # services that may be down, comma-separated
       HA_AGENT: ${HA_AGENT:-}      # only if Home Assistant has several assistants, see README.md

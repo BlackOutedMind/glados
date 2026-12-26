@@ -1,0 +1,104 @@
+# Critical alerts for Grafana, put there by apply.py. Change the limits here, or later on Grafana's own pages.
+#
+# expr is a Prometheus query for one number per thing. The alert fires when the number is above or below the limit for
+# as long as "for" says. {ignore} becomes the services in IGNORE_SERVICES. A query that finds nothing is good news.
+# Needs node_exporter, blackbox_exporter (label "service") and, for virtual machines, prometheus-pve-exporter.
+
+[[rule]]
+id = "monitoring-down"
+title = "Monitoring is down"
+expr = 'count(up)'
+below = 1
+for = "5m"
+summary = "Prometheus has no measurements, so other alerts can't be trusted either."
+unanswered = true         # the only one that also fires when Prometheus doesn't answer, so you aren't told ten times
+
+[[rule]]
+id = "machine-down"
+title = "Machine does not answer"
+expr = 'max by (instance, server) (up{job!="prometheus"})'
+below = 1
+for = "5m"
+summary = "{{ if $labels.server }}{{ $labels.server }}{{ else }}{{ $labels.instance }}{{ end }} has not answered for 5 minutes."
+
+[[rule]]
+id = "service-down"
+title = "Service is down"
+expr = 'min by (service, host) (probe_success{service!~"{ignore}"})'
+below = 1
+for = "10m"
+summary = "{{ $labels.service }} has not answered for 10 minutes."
+
+[[rule]]
+id = "guest-down"
+title = "Virtual machine is off"
+# Only the ones that start by themselves. Every Proxmox node reports all of them, so max keeps one of each.
+expr = 'max by (id) (pve_up) * on (id) group_left (name) max by (id, name) (pve_guest_info) and on (id) max by (id) (pve_onboot_status) == 1'
+below = 1
+for = "10m"
+summary = "{{ $labels.name }} starts by itself but has been off for 10 minutes."
+
+[[rule]]
+id = "disk-full"
+title = "Disk almost full"
+expr = '100 * (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs|devtmpfs|overlay|squashfs|nfs.*|cifs|fuse.*|zfs|vfat"} / node_filesystem_size_bytes)'
+above = 90
+for = "15m"
+summary = "{{ $labels.mountpoint }} on {{ if $labels.server }}{{ $labels.server }}{{ else }}{{ $labels.instance }}{{ end }} is {{ printf \"%.0f\" $values.A.Value }}% full."
+
+[[rule]]
+id = "guest-disk-full"
+title = "Container disk almost full"
+expr = '100 * max by (id) (pve_disk_usage_bytes{id=~"lxc/.*"} / (pve_disk_size_bytes > 0)) * on (id) group_left (name) max by (id, name) (pve_guest_info)'
+above = 90
+for = "15m"
+summary = "The disk of {{ $labels.name }} is {{ printf \"%.0f\" $values.A.Value }}% full."
+
+[[rule]]
+id = "pool-full"
+title = "Storage pool almost full"
+# Folders and network shares are left out: they are on a disk that the rule above watches.
+expr = '100 * max by (id) (pve_disk_usage_bytes{id=~"storage/.*"} / (pve_disk_size_bytes > 0)) and on (id) pve_storage_info{plugintype=~"zfspool|lvm|lvmthin|btrfs|rbd|cephfs"}'
+above = 85
+for = "15m"
+summary = "{{ $labels.id }} is {{ printf \"%.0f\" $values.A.Value }}% full."
+
+[[rule]]
+id = "zfs-pool"
+title = "ZFS pool in trouble"
+expr = 'node_zfs_zpool_state{state!="online"}'
+above = 0
+for = "2m"
+summary = "The pool {{ $labels.zpool }} is {{ $labels.state }}."
+
+[[rule]]
+id = "read-only"
+title = "Disk became read-only"
+expr = 'node_filesystem_readonly{fstype=~"ext4|xfs|btrfs"}'
+above = 0
+for = "2m"
+summary = "{{ $labels.mountpoint }} on {{ if $labels.server }}{{ $labels.server }}{{ else }}{{ $labels.instance }}{{ end }} can't be written to. That often means a failing disk."
+
+[[rule]]
+id = "memory-short"
+title = "Memory almost used up"
+expr = '100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)'
+above = 95
+for = "15m"
+summary = "{{ if $labels.server }}{{ $labels.server }}{{ else }}{{ $labels.instance }}{{ end }} uses {{ printf \"%.0f\" $values.A.Value }}% of its memory."
+
+[[rule]]
+id = "memory-errors"
+title = "Memory errors that can't be corrected"
+expr = 'increase(node_edac_uncorrectable_errors_total[1h])'
+above = 0
+for = "0s"
+summary = "{{ if $labels.server }}{{ $labels.server }}{{ else }}{{ $labels.instance }}{{ end }} had memory errors in the last hour. A memory module may be failing."
+
+[[rule]]
+id = "too-hot"
+title = "Too hot"
+expr = 'max by (instance, server) (node_hwmon_temp_celsius)'
+above = 85
+for = "10m"
+summary = "{{ if $labels.server }}{{ $labels.server }}{{ else }}{{ $labels.instance }}{{ end }} has been at {{ printf \"%.0f\" $values.A.Value }} °C or so for 10 minutes."
