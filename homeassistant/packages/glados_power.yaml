@@ -71,7 +71,10 @@ script:
             PS3:
               words: [playstation, "3", three]
               entity: "{{ integration_entities('ps3') | select('match', 'media_player\\.') | first | default('') }}"
-              start: script.glados_ps3_wake
+              # Other firmware (CEX, HEN) ignores the wake signal. Without a start, she says that she can't turn it on.
+              start: >-
+                {%- set console = integration_entities('ps3') | select('match', 'media_player\\.') | first | default('') -%}
+                {{ 'script.glados_ps3_wake' if console and device_attr(console, 'sw_version') | string | regex_search('PEX|DEX', ignorecase=true) else '' }}
               confirm: true
       - variables:
           asked: "{{ device | default('', true) | string | trim }}"
@@ -111,7 +114,7 @@ script:
             {%- elif state != 'unknown' and (state == 'off') == (wanted == 'end') -%}
               The {{ name }} is already {{ 'off' if wanted == 'end' else 'on' }}.
             {%- elif wanted == 'start' and not chosen.start and chosen.entity.startswith('media_player.') and not (state_attr(chosen.entity, 'supported_features') | int(0)) // 128 % 2 -%}
-              The {{ name }} can be turned off from here, but not on, because Home Assistant has no way to start it. Nothing was changed.
+              The {{ name }} can be turned off from here, but not on, because it can't be woken over the network. Its controller or its button can. Nothing was changed.
             {%- endif -%}
       - &stop_on_problem
         if: "{{ problem | trim != '' }}"
