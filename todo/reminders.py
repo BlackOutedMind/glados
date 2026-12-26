@@ -29,6 +29,27 @@ LINES = ["You asked me to remember this, because you can't.", "I have kept my pa
          "Your memory has been outsourced to me. You're welcome.", "I counted the seconds. All of them."]
 
 
+def split(wish, now):
+    """("check the oven", "in two minutes") for a wish in one piece, with the time before or after. Without a time, the second is empty."""
+    wish = re.sub(r"^(?:remind me|set (?:me )?a reminder|me lembr[ae]|lembr[ae][ -]me)\b[ ,:]*", "", " ".join(str(wish or "").split()), flags=re.I)
+    words = wish.rstrip(".!? ").split(" ")
+
+    def is_time(some):
+        try:
+            when.read(" ".join(some), now)
+            return True
+        except when.Unclear as e:
+            return "over today" in str(e)
+
+    for end in range(len(words) - 1, 0, -1):   # the longest one first: "tomorrow at 9", not "tomorrow"
+        if is_time(words[:end]) and re.match(r"(?:to|about|that|of|de|para|pra|que|sobre)$", words[end], re.I):
+            return " ".join(words[end:]), " ".join(words[:end])
+    for start in range(1, len(words)):
+        if is_time(words[start:]):
+            return " ".join(words[:start]), " ".join(words[start:])
+    return wish, ""
+
+
 class Reminders:
     def __init__(self, path, zone, say, send=None, now=None):
         """zone() names the user's time zone, say(text) speaks at home, send(text, note) gives her line and whether the message was sent."""
@@ -73,7 +94,9 @@ class Reminders:
 
     def add(self, about, said):
         now = self.now()
-        about = re.sub(r"^(?:to|that|about|of|me to|de|para|pra)\s+", "", " ".join(str(about or "").split()), flags=re.I)[:300]
+        if not str(said or "").strip():
+            about, said = split(about, now)
+        about = re.sub(r"^(?:to|that|about|of|me to|for|de|para|pra|que|sobre)\s+", "", " ".join(str(about or "").split()), flags=re.I)[:300]
         with self.lock:
             last = self.data["last"]
             if re.fullmatch(r"(?:me |it |this |that )?(?:again|snooze|later|it|this|that)?", about, re.I):

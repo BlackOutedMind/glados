@@ -22,6 +22,11 @@ RECEIVER = re.compile(r"(?:the |my )?(?:avr|a v r|(?:av |a/v )?receiver|home the
 # "I like the way you kiss me on Spotify" is a song, but she takes it for a remark. Not questions, and not other wishes about the music.
 SONG = re.compile(r"(?!(?:what|which|who|why|how|when|where|is|are|do|does|did|can|could|was|stop|pause|next|skip|mute|turn|don't|dont|i (?:hate|love|like) (?:it|this|that|music|songs?)\b)\b)"
                   r"(?:play )?(.+?) (?:on|from) spotify[\s.!]*", re.I)
+# She sometimes says that a reminder or an event is set without setting it. That is worse than any other lie of hers, because it is noticed too late.
+TO_HER = r"(?:[^:\n]{1,40}: )?(?:(?:hey|ok|okay|please|glados|and|can you|could you|will you|would you|i need you to|i want you to)[\s,]+)*"
+REMINDER = re.compile(TO_HER + r"((?:remind me|set (?:me )?a reminder|me lembr[ae]|lembr[ae][ -]me)\b"
+                      r"(?! (?:why|how|what|who|where|which|when|if|of (?:that|the time|him|her|my|a|an)\b|you)\b)[^\n]*)", re.I)
+CALENDAR = re.compile(TO_HER + r"(?:put|add|schedule|book|save|create|mark|bota|coloca|marca|adiciona)\b[^\n?]*\b(?:calendar|agenda|calend[aá]rio|birthday|anivers[aá]rio)\b", re.I)
 COMPUTER = re.compile(r"(?:the |my )?(?:desktop|computer|pc|workstation|ps ?[34]|play ?station(?: ?[34])?)", re.I)
 # "Play the movie Dune" is for now, "get the movie Dune" is a request to download it. On Discord a name comes first.
 WATCH = re.compile(r"(?:[^:\n]{1,40}: )?(?:(?:hey|ok|okay|please|glados|can you|could you|will you|let's|lets|i want to|i wanna|i'd like to|we want to)[\s,]+)*"
@@ -212,7 +217,13 @@ class Offer:
         self.watch = watch if watch not in self.made_names and WATCH.match(asked) else None
         play = next((n for n in self.names if n.endswith("play_music")), None)
         song = SONG.fullmatch(asked) if play and not self.made else None
-        self.song = (play, {"query": f"{song[1]} on Spotify"}) if song else None   # what to call if she only talks
+        # What to call if she only talks. todo/ finds the time in the words of a reminder.
+        self.wish = (play, {"query": f"{song[1]} on Spotify"}) if song else None
+        remind = next((n for n in self.names if n.endswith("set_reminder")), None)
+        if remind and not self.made and (wish := REMINDER.match(asked)):
+            self.wish = (remind, {"about": wish[1].strip()})
+        event = next((n for n in self.names if n.endswith("add_calendar_event")), None)
+        self.event = event if not self.made and CALENDAR.match(asked) else None   # its arguments have to come from her
 
     @staticmethod
     def _room(body, asked):
@@ -246,9 +257,14 @@ class Offer:
     async def settle(self, content):
         """(calls to make, text to show) for a whole answer without real calls."""
         calls, text, unclear = self._settle(content)
-        if self.song and not calls:
-            log.info("She only talked about a song: %s", self.song)
-            return [self.song], ""
+        if self.wish and not calls:
+            log.info("She only talked, so this is called for her: %s", self.wish[0])
+            return [self.wish], ""
+        if self.event and not calls and not unclear:
+            arguments = await self.ask(self.event) if self.ask else None
+            if arguments and arguments.get("title"):
+                log.info("She only talked, so she was asked again: %s", self.event)
+                return self._each(self.event, arguments), ""
         if not unclear:
             return calls, text
         arguments = await self.ask(unclear) if self.ask else None
@@ -483,7 +499,7 @@ async def _fix_stream(lines, offer):
                 held = [_line(json.loads(h), content="") for h in held]
                 held.append(_line({**piece, "message": {}, "done": False}, **as_message(calls, shown)))
                 line = _line(piece, content="")
-        elif text and not offer.song and not undecided(text, offer.names):
+        elif text and not (offer.wish or offer.event) and not undecided(text, offer.names):
             deciding = False
         held.append(line)
         if not deciding:

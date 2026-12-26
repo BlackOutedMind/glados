@@ -121,6 +121,19 @@ class Reminders(unittest.TestCase):
                 self.list.set_reminder(about, said)
         self.assertEqual(self.list.set_reminder("pay rent", "tomorrow"), 'Reminder set: "pay rent", tomorrow at 9 AM. Say the day and time in your answer.')
 
+    def test_in_one_piece(self):
+        now = self.reminders.now()
+        for wish, wanted in {"remind me in two minutes to check the oven": ("to check the oven", "in two minutes"),
+                             "Remind me to call mom tomorrow at 9 am.": ("to call mom", "tomorrow at 9 am"),
+                             "remind me every Monday at 8 PM to water the plants": ("to water the plants", "every Monday at 8 PM"),
+                             "remind me tomorrow about the 3 o'clock meeting": ("about the 3 o'clock meeting", "tomorrow"),
+                             "me lembra de pagar a conta amanhã às 9": ("de pagar a conta", "amanhã às 9"),
+                             "set a reminder for 5 pm to stretch": ("to stretch", "for 5 pm"),
+                             "remind me to pay the rent": ("to pay the rent", "")}.items():
+            with self.subTest(wish):
+                self.assertEqual(reminders.split(wish, now), wanted)
+        self.assertIn('"check the oven", today at 2:02 PM', self.list.set_reminder("remind me in two minutes to check the oven"))
+
     def test_cancel(self):
         with self.assertRaisesRegex(server.Problem, "no reminders"):
             self.list.cancel_reminder("x")

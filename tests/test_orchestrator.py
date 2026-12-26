@@ -658,6 +658,33 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
             for calls in (whole["tool_calls"], [c for p in pieces for c in p["message"].get("tool_calls", [])]):
                 self.assertEqual([(c["function"]["name"], c["function"]["arguments"]) for c in calls], [right])
 
+    async def test_reminder_that_was_only_promised(self):
+        remind, add = "script__glados_set_reminder", "script__glados_add_calendar_event"
+        tools = [{"function": {"name": remind, "parameters": {"properties": {"about": {"type": "string"}, "when": {"type": "string"}}}}},
+                 {"function": {"name": add, "parameters": {"properties": {"title": {"type": "string"}, "when": {"type": "string"}}}}}]
+
+        async def calls(asked, text="I have scheduled that for you.", ask=None):
+            offer = toolcalls.Offer({"tools": tools, "messages": [{"role": "user", "content": asked}]}, ask)
+            pieces = await self.stream(text, offer)
+            return [(c["function"]["name"], c["function"]["arguments"]) for p in pieces for c in p["message"].get("tool_calls", [])]
+
+        for asked, about in {"Remind me in two minutes to check the oven": "Remind me in two minutes to check the oven",
+                             "Hey GLaDOS, please remind me to call mom at 5.": "remind me to call mom at 5.",
+                             "Ana: me lembra de pagar a conta amanhã\n(Answer in Brazilian Portuguese.)": "me lembra de pagar a conta amanhã",
+                             "Remind me why humans need sleep": None, "Remind me what's on my list": None, "That reminds me of a joke": None}.items():
+            with self.subTest(asked):
+                self.assertEqual(await calls(asked), [(remind, {"about": about})] if about else [])
+        self.assertEqual(await calls("Remind me at 5 to eat", f'{remind}{{about: "eat", when: "at 5"}}'), [(remind, {"about": "eat", "when": "at 5"})])
+
+        async def ask(name):
+            return {"title": "Dentist", "when": "Tuesday at 3"}
+
+        self.assertEqual(await calls("Put the dentist on my calendar for Tuesday at 3", ask=ask), [(add, {"title": "Dentist", "when": "Tuesday at 3"})])
+        self.assertEqual(await calls("Put the dentist on my calendar for Tuesday at 3"), [])   # nothing to go by
+        self.assertEqual(await calls("What's on my calendar?", ask=ask), [])
+        done = [{"role": "user", "content": "Remind me at 5 to eat"}, toolcalls.as_message([(remind, {"about": "eat"})]), {"role": "tool", "content": "Set."}]
+        self.assertIsNone(toolcalls.Offer({"tools": tools, "messages": done}).wish)
+
     async def test_song_that_sounds_like_a_remark(self):
         play = "script__glados_play_music"
         tools = [{"function": {"name": play, "parameters": {"properties": {"query": {"type": "string"}}}}}]
@@ -673,7 +700,7 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual("".join(p["message"]["content"] for p in pieces), "")
         # After the call she may talk.
         done = [{"role": "user", "content": "Creep on Spotify"}, toolcalls.as_message([(play, {"query": "Creep"})]), {"role": "tool", "content": "Playing."}]
-        self.assertIsNone(toolcalls.Offer({"tools": tools, "messages": done}).song)
+        self.assertIsNone(toolcalls.Offer({"tools": tools, "messages": done}).wish)
 
     async def test_playing_is_not_requesting(self):
         watch, request = "script__glados_watch_show", "script__glados_request_media"
