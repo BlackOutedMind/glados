@@ -27,13 +27,15 @@ def wav_to_pcm(data):
 
 
 class Mixer(discord.AudioSource):
-    """Music or a clip, turned down while she speaks. Returns nothing, which ends playback, once both are done."""
+    """Music, turned down while she speaks and paused during a clip. Returns nothing, which ends playback, once all are done.
 
-    def __init__(self, volume=0.6, duck=0.3):
-        self.volume, self.duck = volume, duck
+    on_end(source, heard) is called, in the player's thread, when music runs out by itself."""
+
+    def __init__(self, volume=0.6, duck=0.3, on_end=lambda source, heard: None):
+        self.volume, self.duck, self.on_end = volume, duck, on_end
         self.lock = threading.Lock()
-        self.music = None
-        self.music_title = None
+        self.music = self.clip = None
+        self.heard = False      # whether the music made a sound yet
         self.speech = collections.deque()
         self.level = 1.0
 
@@ -41,9 +43,15 @@ class Mixer(discord.AudioSource):
         with self.lock:
             self.speech.extend(pcm[i:i + FRAME].ljust(FRAME, b"\0") for i in range(0, len(pcm), FRAME))
 
-    def set_music(self, source, title=None):
+    def set_music(self, source):
         with self.lock:
-            old, self.music, self.music_title = self.music, source, title
+            old, self.music, self.heard = self.music, source, False
+        if old:
+            old.cleanup()
+
+    def set_clip(self, source):
+        with self.lock:
+            old, self.clip = self.clip, source
         if old:
             old.cleanup()
 
@@ -51,6 +59,7 @@ class Mixer(discord.AudioSource):
         with self.lock:
             self.speech.clear()
         self.set_music(None)
+        self.set_clip(None)
 
     @property
     def speaking(self):
@@ -58,20 +67,26 @@ class Mixer(discord.AudioSource):
 
     @property
     def active(self):
-        return bool(self.speech) or self.music is not None
+        return bool(self.speech) or self.music is not None or self.clip is not None
 
     def read(self):
         with self.lock:
             speech = self.speech.popleft() if self.speech else None
-            source = self.music
+            source = self.clip or self.music
         # Outside the lock: a slow download may keep this waiting.
         music = source.read() if source else None
         if source and len(music) < FRAME:
-            music = None
+            music, ended = None, False
             with self.lock:
-                if self.music is source:
-                    self.music = self.music_title = None
+                if self.clip is source:
+                    self.clip = None
+                elif self.music is source:
+                    self.music, ended, heard = None, True, self.heard
             source.cleanup()
+            if ended:
+                self.on_end(source, heard)
+        elif source and source is self.music:
+            self.heard = True
         # Slide between the two levels, so the music doesn't jump.
         target = self.duck if speech else 1.0
         self.level += max(-0.1, min(0.05, target - self.level))

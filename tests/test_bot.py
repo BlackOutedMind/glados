@@ -25,6 +25,7 @@ try:
     import brain
     import brat
     import call
+    import jukebox
     import memes
     import minecraft
     import polls
@@ -75,6 +76,11 @@ class Brain(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.ran, [])
         self.assertEqual(await self.reply(self.brain("Talvez.", '{"requested": false}'), "marca o jogo pra sexta"), "Talvez.")
 
+    async def test_another_music_tool_is_enough(self):
+        b = self.brain(("play_radio", {}), "The radio is on.")
+        self.assertEqual(await self.reply(b, "play the radio"), "The radio is on.")
+        self.assertEqual(self.ran, [("play_radio", {})])
+
     async def test_rounds_are_limited_and_silence_is_filled(self):
         b = self.brain(*[("read_channel", {"channel": str(i)}) for i in range(5)], "Chega.")
         self.assertEqual(await self.reply(b, "leia tudo"), "Chega.")
@@ -84,6 +90,7 @@ class Brain(unittest.IsolatedAsyncioTestCase):
     def test_intent(self):
         for text, wanted in {"GLaDOS, marca o jogo pra sexta": "create_event", "toca Tim Maia": "play_music",
                              "faz a enquete": "post_poll", "faz um brat escrito oi": "make_brat",
+                             "play the radio": "play_music",
                              "ontem a gente marcou um evento": None, "quem toca nessa banda?": None,
                              "a bit brighter": "control_home", "turn off the couch light": "control_home", "apaga a luz": "control_home",
                              "do you like lamps?": None}.items():
@@ -365,6 +372,175 @@ class CallTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.bot.calls, {})
         self.client.disconnect.assert_awaited_once()
         self.assertTrue(self.call.task.done())
+
+
+class JukeboxTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.started, self.told, self.picked = [], [], 0
+
+        def start(song):
+            self.started.append(song.title)
+            return object()
+
+        async def tell(text):
+            self.told.append(text)
+
+        self.box = jukebox.Jukebox(start, lambda: self.started.append(None), tell)
+
+    def add(self, *titles):
+        return [self.box.add(jukebox.Song(t, "http://x/" + t)) for t in titles]
+
+    async def end(self, heard=True):
+        self.box.ended(self.box.playing, heard)
+        await asyncio.sleep(0.01)
+
+    def waiting(self):
+        return [s.title for s in self.box.waiting]
+
+    async def radio(self):
+        async def pick(query, avoid):
+            self.picked += 1
+            return self.picked, f"radio {self.picked}", "http://x"
+
+        radio = jukebox.Radio(pick)
+        return self.box.start_radio(radio, await radio.next())
+
+    async def test_songs_play_in_the_order_they_were_asked_for(self):
+        self.assertEqual(self.add("a", "b", "c"), [0, 1, 2])
+        await self.end()
+        self.assertEqual(self.box.skip().title, "b")
+        await self.end()
+        self.assertEqual(self.started, ["a", "b", "c", None])
+        self.assertFalse(self.box.active)
+        self.assertEqual(self.add("d"), [0])
+
+    async def test_a_song_that_ends_while_someone_skips_counts_once(self):
+        self.add("a", "b", "c")
+        old = self.box.playing
+        self.box.skip()
+        self.box.ended(old, True)
+        self.assertEqual(self.box.current.title, "b")
+
+    async def test_repeat_and_loop(self):
+        self.add("a", "b")
+        self.box.set_repeat("song")
+        await self.end()
+        self.assertEqual(self.started, ["a", "a"])
+        self.box.skip()
+        self.assertEqual((self.box.current.title, self.box.repeat), ("b", "off"))
+        self.add("c")
+        self.box.set_repeat("queue")
+        for _ in range(3):
+            await self.end()
+        self.assertEqual(self.started, ["a", "a", "b", "c", "b", "c"])
+        self.box.set_repeat("off")
+        await self.end()
+        await self.end()
+        self.assertFalse(self.box.active)
+
+    async def test_a_song_that_cannot_be_played_does_not_go_round(self):
+        self.add("a")
+        self.box.set_repeat("queue")
+        await self.end(heard=False)
+        self.assertFalse(self.box.active)
+        self.add("a")
+        self.box.set_repeat("song")
+        await self.end(heard=False)
+        self.assertFalse(self.box.active)
+        self.assertEqual(self.told, ["I couldn't play a."] * 2)
+
+    async def test_shuffle(self):
+        self.add("now", *"abcdefgh")
+        self.assertEqual(self.box.shuffle(), 8)
+        self.assertEqual((self.box.current.title, sorted(self.waiting())), ("now", list("abcdefgh")))
+
+    async def test_radio_goes_on_and_lets_requests_first(self):
+        self.assertTrue(await self.radio())
+        await self.end()
+        self.add("wish")
+        await self.end()
+        await self.end()
+        self.assertEqual(self.started, ["radio 1", None, "radio 2", "wish", None, "radio 3"])
+        self.box.stop()
+        self.assertFalse(self.box.active)
+        self.add("a", "b")
+        self.assertFalse(await self.radio())
+        await self.end()
+        await self.end()
+        self.assertEqual(self.started[-4:], ["a", "b", None, "radio 5"])
+
+    async def test_stop_while_the_radio_looks_for_a_song(self):
+        await self.radio()
+        self.box.ended(self.box.playing, True)
+        self.box.stop()
+        await asyncio.sleep(0.01)
+        self.assertFalse(self.box.active)
+
+    async def test_radio_without_sound_gives_up(self):
+        await self.radio()
+        for _ in range(5):
+            await self.end(heard=False)
+        self.assertFalse(self.box.active)
+        self.assertEqual(self.told, ["The radio is off: its songs make no sound"])
+
+
+class MusicInACall(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.bot = bot.Glados(bot.Settings({"DATA_DIR": folder.name, "MUSIC_URL": "http://music"}))
+        self.asked = []
+
+        async def ask_music(action, body):
+            self.asked.append((action, body["query"]))
+            title = body["query"] or f"song {len(self.asked)}"
+            return {"id": title, "title": title, "url": "http://x"}
+
+        async def tell(text):
+            pass
+
+        self.bot.ask_music = ask_music
+        guild, channel = Fake(id=1), Fake()
+        self.ana = Fake(guild=guild, voice=Fake(channel=channel), display_name="Ana")
+        self.bea = Fake(guild=guild, voice=None, display_name="Bea")
+        self.box = jukebox.Jukebox(lambda song: object(), lambda: None, tell)
+        self.bot.calls[1] = Fake(connected=True, channel=channel, jukebox=self.box, mixer=Fake(active=False), stop=self.box.stop)
+
+    async def tool(self, name, member=None, **arguments):
+        return await self.bot.run_tool(member or self.ana, None, "x", name, arguments)
+
+    async def test_tools(self):
+        self.assertEqual(await self.tool("skip_song"), "Failed: Nothing is playing.")
+        self.assertEqual(await self.tool("play_music", query="a"), "Playing a.")
+        self.assertEqual(await self.tool("play_music", query="b"), "Queued b. It plays next.")
+        self.assertEqual(await self.tool("play_music", query="c"), "Queued c. 2 songs come before it.")
+        self.assertEqual(await self.tool("shuffle_queue"), "Shuffled the 2 songs in the queue.")
+        self.assertRegex(await self.tool("read_queue", self.bea), r"^Playing: a\n1\. [bc]\n2\. [bc]$")
+        self.assertIn("round and round", await self.tool("repeat_music", what="queue"))
+        self.assertRegex(await self.tool("skip_song"), r"^Skipped a\. Playing [bc]\.$")
+        self.assertIn("The radio is on, with queen", await self.tool("play_radio", query="queen"))
+        self.assertIn("another call", await self.tool("play_radio", self.bea))
+        self.assertIn("not in a call", await self.tool("skip_song", self.bea))
+        self.assertIn("Stopped", await self.tool("stop_music"))
+        self.assertFalse(self.box.active)
+
+    async def test_loop_and_her_own_words(self):
+        await self.tool("play_music", query="a")
+        for said, repeat in {"GLaDOS, could you repeat what you just said?": "off", "GLaDOS, loop.": "queue",
+                             "GLaDOS, loop this song": "song", "repeat it": "song"}.items():
+            self.box.set_repeat("off")
+            await self.bot.run_tool(self.ana, None, said, "repeat_music", {"what": "song"})
+            self.assertEqual(self.box.repeat, repeat, said)
+
+    async def test_the_library_as_a_whole_is_the_radio(self):
+        for query, action in {"songs from my library": "radio", "the radio": "radio", "minha biblioteca": "radio",
+                              "Radio Ga Ga": "play", "a song from my library": "play", "something": "play"}.items():
+            self.asked.clear()
+            await self.tool("play_music", query=query)
+            self.assertEqual(self.asked[0][0], action, query)
+        self.asked.clear()
+        await self.tool("play_radio", query="my library")
+        self.assertEqual(self.asked, [("radio", "")])
 
 
 class MemeTest(unittest.TestCase):

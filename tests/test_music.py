@@ -53,6 +53,14 @@ class Find(unittest.TestCase):
                 found = self.library.find(query)
                 self.assertEqual(found and found["path"], expected)
 
+    def test_pick(self):
+        for _ in range(20):
+            self.assertIn(self.library.pick("glados")["path"], FILES[:2])
+            self.assertEqual(self.library.pick("glados", [FILES[1], FILES[0]])["path"], FILES[1])   # not the latest
+        self.assertEqual(self.library.pick("queen", [FILES[4]])["path"], FILES[4])                  # the only one
+        self.assertEqual(len({self.library.pick()["path"] for _ in range(200)}), 5)
+        self.assertIsNone(self.library.pick("abba"))
+
     def test_scan_reads_only_what_changed_and_survives_an_unmounted_share(self):
         again = library.Library(self.folder / "music", self.folder / "library.json")
         self.assertEqual(len(again.tracks), 5)
@@ -143,6 +151,18 @@ class Service(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.get("/files/guess")).status, 404)
         self.music.links = {k: (p, 0) for k, (p, _) in self.music.links.items()}
         self.assertEqual((await self.client.get(path)).status, 404)
+
+    async def test_radio(self):
+        answer = await self.post("/radio", query="", avoid=["GLaDOS - Still Alive.mp3"])
+        self.assertEqual((answer["id"], answer["title"]), ("GLaDOS - Still Alive.mp3", "Still Alive by GLaDOS"))
+        # A link that is still in use keeps working.
+        key = answer["url"].rsplit("/", 1)[1]
+        path, until = self.music.links[key]
+        self.music.links[key] = (path, until - 3600)
+        self.assertEqual((await self.client.get(f"/files/{key}")).status, 200)
+        self.assertGreater(self.music.links[key][1], until - 60)
+        answer = await self.post("/radio", query="abba")
+        self.assertEqual((answer["ok"], answer["message"]), (False, "The library has nothing for abba."))
 
     async def test_discord_downloads_what_the_library_lacks(self):
         def fake(query, folder, longest, suffix):
