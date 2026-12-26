@@ -71,7 +71,7 @@ TOOLS = [
 MEME_TOOL = tool("play_meme", "Play one of the server's memes when it fits the moment or they ask for it.", ["meme"],
                  meme=text("Its title or trigger from the list"))
 MINECRAFT_TOOL = tool("minecraft_status", "Ask how the Minecraft server and its reactor are doing.")
-# The owner's own todo list, the receiver and the weather at their home, only for the people in TODO_USERS. Same names as in todo/server.py.
+# The owner's own todo list, servers, receiver and the weather at their home, only for the people in TODO_USERS. Same names as in todo/server.py.
 _ITEM = "A few words of the task, as they said them"
 _CATEGORY = "Leave out unless they named one, such as Home, Work, Projects or Errands"
 TODO_TOOLS = [
@@ -91,6 +91,8 @@ TODO_TOOLS = [
          "the PlayStation' or 'muda a entrada pra TV'.", ["input"], input=text("The input in their own words")),
     tool("receiver_power", "Turn the receiver (the AVR, the home theater) at their home on or off. For 'turn off the AVR' or 'liga o "
          "receiver'.", ["power"], power=text("on or off", enum=["on", "off"])),
+    tool("check_servers", "Read how their own servers and services at home are doing, from Grafana: alerts, what is down, disks and memory. For "
+         "'how are my servers?', 'is anything down?' or 'como estão os servidores?'. Not for this Discord server."),
 ]
 # In direct messages with the same people, music means the receiver at home, and she can reach the rest of the house.
 HOME_TOOLS = [
