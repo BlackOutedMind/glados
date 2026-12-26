@@ -36,6 +36,7 @@ ON, OFF = {"on", "liga", "ligar", "sim", "yes"}, {"off", "desliga", "desligar", 
 ANYTHING = {"something", "anything", "music", "some music", "a song", "algo", "alguma coisa", "qualquer coisa", "musica",
             "uma musica", "qualquer musica"}
 TODO_NAMES = {t["function"]["name"] for t in TODO_TOOLS}
+REPLYING = "\n(They are replying to "    # in front of the message that someone replies to
 MAX_FILE = 25 * 1024 * 1024
 
 CALL_RULES = """You are in a voice call and your words are spoken aloud by a voice that only knows English. Answer in English, whatever language they used, in one or two short sentences. Write numbers and times out in words. No symbols, links or lists."""
@@ -82,7 +83,7 @@ class Settings:
         self.num_ctx, self.history = int(get("GLADOS_NUM_CTX", "8192")), int(get("GLADOS_HISTORY", "12"))
         self.timeout, self.think = number("GLADOS_TIMEOUT", "180"), flag("GLADOS_THINK", "0")
         self.bare_hours_pm = flag("BARE_HOURS_PM", "1")
-        self.voice, self.language = get("TTS_VOICE", "glados"), get("STT_LANGUAGE", "pt")
+        self.voice, self.language = get("TTS_VOICE", "glados"), get("STT_LANGUAGE", "en")
         self.listen = flag("VOICE_LISTEN", "1")
         self.wake_words = [w for w in get("VOICE_WAKE_WORDS").split(",") if w.strip()]
         self.call_rules = get("VOICE_RULES", CALL_RULES)
@@ -516,12 +517,13 @@ class Glados(commands.Bot):
         async with self.turns[channel.id]:
             history = self.history[channel.id]
             said = f"{member.display_name}: {text}"
+            language = "Brazilian Portuguese" if not spoken and days.is_portuguese(text.partition(REPLYING)[0]) else "English"
 
             async def run(name, arguments):
                 return await self.run_tool(member, channel, text, name, arguments)
 
             reply = await self.brain.reply(self.context(member, channel, spoken), list(history), said, tools, run,
-                                           names=[self.user.display_name])
+                                           names=[self.user.display_name], language=language)
             history.append({"role": "user", "content": said})
             history.append({"role": "assistant", "content": reply})
             return reply
@@ -586,7 +588,7 @@ class Glados(commands.Bot):
             return
         if to_her:
             if isinstance(reference, discord.Message) and reference.author != self.user and reference.content:
-                text = f"{text}\n(They are replying to {reference.author.display_name}: {reference.clean_content[:500]})"
+                text = f"{text}{REPLYING}{reference.author.display_name}: {reference.clean_content[:500]})"
             await self.answer(message, text or "Hello.")
             return
         if message.guild:

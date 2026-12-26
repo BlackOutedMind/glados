@@ -16,9 +16,14 @@ from mixer import Mixer, wav_to_pcm
 
 log = logging.getLogger("glados-bot")
 
-# What speech-to-text makes of "GLaDOS", mostly in Portuguese.
-WAKE_WORDS = ["glados", "gelados", "glado", "glad os", "glad us", "gladus", "gladys", "gladis", "glaudos", "gladios",
-              "guilados", "gulados", "claudos", "cladus", "ei glados"]
+# What speech-to-text makes of "GLaDOS", in English and Portuguese.
+WAKE_WORDS = ["glados", "gladdos", "glatos", "glattos", "glato", "glatto", "glata", "plattos", "gelados", "glado",
+              "glad os", "glad us", "gladus", "gladys", "gladis", "glaudos", "gladios", "guilados", "gulados", "claudos", "cladus", "ei glados"]
+
+# With only these beside her name, the request is still to come. "Thank you" is what "hey" sometimes becomes.
+GREETINGS = re.compile(r"\b(?:hey|hi|hello|yo|ok|okay|thank you|oi|ei|ola|e ai)\b")
+WAIT_FOR_REQUEST = 5.0    # seconds after hearing only her name
+LONGEST_REQUEST = 30.0    # seconds until she answers even if there's still noise
 
 
 def wake_pattern(extra=()):
@@ -36,6 +41,14 @@ def to_wav(pcm):
     return out.getvalue()
 
 
+class Request:
+    """What someone wants from her. It may come in several pieces, because people pause after her name."""
+
+    def __init__(self, member, now):
+        self.member, self.pieces = member, []
+        self.answer_at, self.give_up_at = now, now + LONGEST_REQUEST
+
+
 class VoiceOffline(Exception):
     pass
 
@@ -43,7 +56,7 @@ class VoiceOffline(Exception):
 class Speech:
     """Her voice and ears, through the orchestrator."""
 
-    def __init__(self, http, url, voice="glados", language="pt"):
+    def __init__(self, http, url, voice="glados", language="en"):
         self.http, self.url, self.voice, self.language = http, url.rstrip("/"), voice, language
 
     async def say(self, text):
@@ -83,6 +96,7 @@ class Call:
         self.wake = wake_pattern(s.wake_words)
         self.follow_up_until = 0.0
         self.answering = False
+        self.request = None
         self.alone_since = self.lost_since = None
         self.task = None
 
@@ -110,6 +124,7 @@ class Call:
         else:
             self.client.stop_listening()
             self.utterances.forget()
+            self.request = None
 
     async def leave(self):
         self.bot.calls.pop(self.guild.id, None)
@@ -160,6 +175,7 @@ class Call:
                     await self._rejoin()
                 for user, pcm in self.utterances.finished(time.monotonic()):
                     await self._heard(user, pcm)
+                await self._answer_if_complete()
             except (discord.DiscordException, asyncio.TimeoutError) as e:
                 log.warning("Call: %s", e or type(e).__name__)
 
@@ -189,7 +205,7 @@ class Call:
 
     async def _heard(self, user_id, pcm):
         member = self.guild.get_member(user_id)
-        if member is None or member.bot:
+        if member is None or member.bot or self.request and self.request.member.id != user_id:
             return
         try:
             text = await self.bot.speech.hear(to_wav(pcm))
@@ -199,15 +215,32 @@ class Call:
         if not text:
             return
         log.debug("%s said: %s", member, text)
-        meme = self.bot.memes(self.guild).triggered(text)
-        if meme:
-            await self.bot.play_meme(self.guild, meme, self.text_channel)
+        if self.request is None:
+            meme = self.bot.memes(self.guild).triggered(text)
+            if meme:
+                await self.bot.play_meme(self.guild, meme, self.text_channel)
+                return
+            if not self.wake.search(plain(text)) and time.monotonic() > self.follow_up_until:
+                return
+            self.request = Request(member, time.monotonic())
+        self.request.pieces.append(text)
+        self.request.answer_at = time.monotonic() + (WAIT_FOR_REQUEST if self._only_name(self.request.pieces) else 0)
+
+    def _only_name(self, pieces):
+        rest = self.wake.sub(" ", plain(" ".join(pieces)))
+        return not re.search(r"\w", GREETINGS.sub(" ", rest))
+
+    async def _answer_if_complete(self):
+        request, now = self.request, time.monotonic()
+        if request is None or now < request.answer_at:
             return
-        if not self.wake.search(plain(text)) and time.monotonic() > self.follow_up_until:
+        if request.member.id in self.utterances.talking and now < request.give_up_at:   # still going on
             return
-        self.answering = True
+        self.request, self.answering = None, True
         try:
-            await self.bot.answer_call(self, member, text)
+            # Her name spelled right, or she takes "Gladys" for someone else.
+            said = re.sub(self.wake.pattern, "GLaDOS", " ".join(request.pieces), flags=re.IGNORECASE)
+            await self.bot.answer_call(self, request.member, said)
             while self.mixer.speaking and self.connected:
                 await asyncio.sleep(0.1)
         finally:

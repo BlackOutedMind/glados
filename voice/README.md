@@ -52,6 +52,7 @@ Put these in a `.env` file next to the compose files.
 | `TTS_LENGTH` | `1.0` | Higher is slower speech |
 | `WHISPER_MODEL` | `small` | `base` is faster and less exact, clearly so in Portuguese |
 | `WHISPER_LANGUAGE` | `en` | When the caller names none. `auto` detects it, which takes longer |
+| `WHISPER_PROMPT` | `Hey GLaDOS, are you there?` | Teaches it her name, for English only. Leave commands out of it: Whisper skips words that it already saw here |
 | `VOICE_MODELS` | a new volume | Folder for the downloaded models, as a full path |
 | `IDLE_UNLOAD_SECONDS` | `0` (300 on a GPU) | Unload the models after this long without use; 0 keeps them |
 

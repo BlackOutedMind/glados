@@ -31,7 +31,8 @@ If your user id isn't 1000, set `BOT_UID` and `BOT_GID`.
 
 - **She acts with the rights of whoever asks.** No one can make her create an event, or read or write in a channel, that they couldn't themselves. She never pings anyone.
 - **Your todo list** is only for the Discord user ids in `TODO_USERS`. For everyone else she has no such tool. The same people can ask for the weather at your home (everyone can ask about other cities) and switch the receiver's input. What she reads out is posted where you ask, so ask in private if others shouldn't see it. When you update, load the new `glados_weather` script in Home Assistant and rebuild `todo/` before the bot: older versions don't know that others may not hear about your home.
-- **Calls:** her voice only knows English, so she answers in English there. Hearing is set to Portuguese; change `STT_LANGUAGE`, or use `auto`, which is slower. What she hears and says is also posted in the channel she was called from: `VOICE_POST_TRANSCRIPTS=0` stops that.
+- **Calls:** her voice only knows English, so she answers in English there. Hearing is set to English; for Portuguese, set `STT_LANGUAGE=pt` and use a Whisper model whose name doesn't end in `.en`. You can pause after her name: she waits five seconds for the rest. What she hears and says is also posted in the channel she was called from: `VOICE_POST_TRANSCRIPTS=0` stops that.
+- **Language:** in text she answers in English, and in Portuguese only to a message in Portuguese.
 - **Encrypted calls:** Discord encrypts every call end to end, and discord.py can't receive sound. `hearing.py` does that itself. `davey` stays at 0.1.7: discord.py 2.7.1 doesn't work properly with 0.2. If she can't decrypt a call for a while, she leaves and rejoins.
 - **Links** for `!learn` must be from YouTube, and downloads never fetch other addresses, so nobody can point her at your home network.
 
@@ -47,7 +48,7 @@ All optional.
 | `GLADOS_PROMPT_FILE` | `persona.md` | Her prompt on Discord |
 | `GLADOS_HISTORY`, `GLADOS_TIMEOUT`, `GLADOS_THINK` | `12`, `180`, `0` | Messages remembered per channel, seconds, reasoning |
 | `BARE_HOURS_PM` | `1` | "às 9" means 21:00 |
-| `STT_LANGUAGE`, `TTS_VOICE` | `pt`, `glados` | |
+| `STT_LANGUAGE`, `TTS_VOICE` | `en`, `glados` | |
 | `VOICE_LISTEN`, `VOICE_SPEAK_TEXT_REPLIES` | `1`, `1` | |
 | `VOICE_WAKE_WORDS` | | More ways her name is misheard, comma-separated |
 | `VOICE_RULES` | in `bot.py` | Extra prompt for calls |

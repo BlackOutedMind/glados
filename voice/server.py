@@ -121,6 +121,7 @@ class Stt(Engine):
         self.device = env("STT_DEVICE", "cpu")
         self.compute = env("WHISPER_COMPUTE_TYPE", "int8")
         self.language = env("WHISPER_LANGUAGE", "en")  # when the caller names none; "auto" detects it
+        self.prompt = env("WHISPER_PROMPT", "Hey GLaDOS, are you there?")  # so that it knows her name
 
     def load(self):
         self.model = WhisperModel(self.model_name, device=self.device, compute_type=self.compute)
@@ -137,6 +138,7 @@ class Stt(Engine):
             beam_size=1,
             vad_filter=True,  # without it Whisper invents words for silence
             condition_on_previous_text=False,
+            initial_prompt=self.prompt if language == "en" or self.model_name.endswith(".en") else None,
         )
         return " ".join(s.text.strip() for s in segments).strip()
 
