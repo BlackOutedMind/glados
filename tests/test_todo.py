@@ -144,8 +144,8 @@ class Http(Base):
         self.addCleanup(server.shutdown)
         self.url = f"http://127.0.0.1:{server.server_port}"
 
-    def call(self, path, body=None, token="secret"):
-        request = urllib.request.Request(self.url + path, data=body, headers={"Authorization": f"Bearer {token}"})
+    def call(self, path, body=None, token="secret", headers={}):
+        request = urllib.request.Request(self.url + path, data=body, headers={"Authorization": f"Bearer {token}", **headers})
         try:
             with urllib.request.urlopen(request) as response:
                 return response.status, json.load(response)
@@ -236,6 +236,14 @@ class Http(Base):
         self.assertIn("device_power", self.call("/control_home", b'{"request": "Shut down the desktop"}')[1]["result"])
         self.assertIn("did: Desktop lamp off", self.call("/control_home", b'{"request": "Desktop lamp off"}')[1]["result"])
         self.assertIn("No request", self.call("/control_home", b"{}")[1]["result"])
+        # Each chat in Open WebUI is a conversation of its own.
+        used = []
+        self.list.home.converse = lambda words, conversation: used.append(conversation) or "Done."
+        self.call("/control_home", b'{"request": "Lights off"}')
+        self.call("/control_home", b'{"request": "Lights off"}', headers={"X-Chat-Id": "abc"})
+        self.call("/control_home", b'{"request": "Lights off", "conversation": "discord-7"}')
+        self.assertEqual(used, ["glados-chat", "openwebui-abc", "discord-7"])
+        del self.list.home.converse
         self.fake.down = True
         status, body = ask()
         self.assertEqual(status, 500)

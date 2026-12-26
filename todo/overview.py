@@ -75,12 +75,13 @@ def machines(targets, probes, expected=lambda service: True):
         else:
             silent.setdefault(host, []).append(job)
     down, perhaps, exporters = [], [], {}
+    everywhere = [job for jobs in silent.values() for job in jobs]
     for host, jobs in silent.items():
         if not any(answers[host]) and len(answers[host]) > 1:
             down.append(names[host])
-        elif not any(answers[host]) and jobs[0] in works:
+        elif not any(answers[host]) and jobs[0] in works and everywhere.count(jobs[0]) == 1:
             perhaps.append(names[host])
-        else:   # the machine answers elsewhere, or this exporter is silent everywhere
+        else:   # the machine answers elsewhere, or this exporter is silent on several at once
             for job in jobs:
                 exporters.setdefault(job, []).append(names[host])
     return down, perhaps, exporters

@@ -35,6 +35,7 @@ HOP_HEADERS = {"host", "connection", "keep-alive", "transfer-encoding", "upgrade
 ROOM_TO_ANSWER = 1024       # tokens. Without them a tool call is cut off halfway, and nothing happens
 LETTERS_PER_TOKEN = 3.5     # Gemma's are 3.9 to 4.1 in English. Less is on the safe side
 GIVE_ARGUMENTS = "You only named that tool. Give the arguments that carry out my last request, as JSON."
+SILENT_POLLS = 3            # a voice service that takes connections but doesn't answer this often counts as off
 KEEP_LOADED = datetime.timedelta(minutes=15)   # renewed for as long as a usual hour lasts
 WEB = Path(__file__).with_name("web")
 
@@ -60,16 +61,38 @@ def forget(messages, tools, num_ctx):
     return kept if starts and start != starts[0] else messages
 
 
+async def timed(lines, name):
+    """The lines of an answer from Ollama. Notes in the log how long each part of it took."""
+    async for line in lines:
+        yield line
+        if b'"done":true' in line:
+            try:
+                took = json.loads(line)
+                log.info("Chat: %s loaded %.1f s, read %.1f s (%d tokens), wrote %.1f s (%d tokens)", name,
+                         took.get("load_duration", 0) / 1e9, took.get("prompt_eval_duration", 0) / 1e9, took.get("prompt_eval_count", 0),
+                         took.get("eval_duration", 0) / 1e9, took.get("eval_count", 0))
+            except (ValueError, TypeError, AttributeError):
+                pass
+
+
 class Node:
     def __init__(self, name, host):
         self.name, self.host = name, host
         self.status = {}      # what its node service last said
+        self.loaded = []      # the models in its GPU memory
         self.seen = None      # when it last answered
         self.up = self.tts = self.stt = False
+        self.silent, self.answered = {}, set()   # voice ports: polls in a row without an answer, and which ones ever gave one
 
     @property
     def free(self):
         return self.up and bool(self.status.get("available"))
+
+    @property
+    def ready(self):
+        """Whether the shared model can answer without being loaded first."""
+        model = self.status.get("model")
+        return self.free and model is not None and (model in self.loaded or f"{model}:latest" in self.loaded)
 
 
 class Orchestrator:
@@ -103,12 +126,17 @@ class Orchestrator:
 
     async def poll(self, node):
         async def port_open(port):
+            """Whether a voice service answers. Android freezes apps, and a frozen one still takes connections."""
             try:
-                _, writer = await asyncio.wait_for(asyncio.open_connection(node.host, port), 1.5)
-                writer.close()
-                return True
-            except (OSError, asyncio.TimeoutError):
-                return False
+                answers = await asyncio.wait_for(speech.answers((node.host, port)), 1.5)
+            except asyncio.TimeoutError:   # before OSError, which it also is
+                node.silent[port] = node.silent.get(port, 0) + 1
+                return node.silent[port] < SILENT_POLLS and port in node.answered   # it may just be working hard
+            except OSError:
+                answers = False
+            node.silent[port] = 0
+            (node.answered.add if answers else node.answered.discard)(port)
+            return answers
 
         async def node_status():
             try:
@@ -118,6 +146,18 @@ class Orchestrator:
             except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
                 return None
 
+        async def loaded_models():
+            """Asking for this list neither loads a model nor keeps one loaded."""
+            if not node.free:
+                return []
+            try:
+                async with self.http.get(f"http://{node.host}:{self.http_port}/api/ps",
+                                         timeout=aiohttp.ClientTimeout(total=1.5)) as r:
+                    r.raise_for_status()
+                    return [m["name"] for m in (await r.json(content_type=None)).get("models") or []]
+            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, KeyError):
+                return node.loaded   # a machine under load can be slow to say
+
         status, tts, stt = await asyncio.gather(node_status(), port_open(self.tts_port), port_open(self.stt_port))
         was = (node.up, node.status.get("busy"), node.tts, node.stt)
         node.up, node.status = status is not None, status or node.status
@@ -125,6 +165,7 @@ class Orchestrator:
         node.tts, node.stt = tts and not busy, stt and not busy
         if node.up:
             node.seen = time.time()
+        node.loaded = await loaded_models()
         now = (node.up, node.status.get("busy"), node.tts, node.stt)
         if now != was:
             log.info("%s: %s, voice %s, hearing %s", node.name,
@@ -197,6 +238,7 @@ class Orchestrator:
             "order": [n.name for n in order],
             "llm_pool": self.llm_order,
             "llm_model": self.model,
+            "llm_loaded": bool(order) and order[0].ready,
             "preload": {"on": self.preload, **self.habits.summary(datetime.datetime.now())},
             "voice": bool(voice),
             "voice_to": voice[0] if voice else None,
@@ -210,6 +252,7 @@ class Orchestrator:
                     "busy": n.status.get("busy"),
                     "seen": n.seen,
                     "model": n.status.get("model"),
+                    "loaded": n.loaded,
                     "switching_to": n.status.get("switching_to"),
                 } for n in self.nodes.values()
             },
@@ -303,7 +346,7 @@ class Orchestrator:
                     await response.prepare(request)
                     chunks = upstream.content.iter_any()
                     if offer and upstream.status == 200:
-                        chunks = toolcalls.fix_stream(upstream.content, offer)
+                        chunks = toolcalls.fix_stream(timed(upstream.content, node.name), offer)
                     try:
                         async for chunk in chunks:
                             await response.write(chunk)

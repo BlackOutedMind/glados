@@ -212,8 +212,8 @@ script:
                     {%- if gusts %}, gusts up to {{ gusts | max | round(0) }} {{ speed }}{% endif %}.
                   {%- endif -%}
                 {%- endfor -%}
-                {#- Without this she now and then reads out the whole week. -#}
-                {{ '\n' }}Tell them only what they asked, in one or two sentences. If they named no day, that is now and today.
+                {#- Without this she reads it out like a weather report, now and then the whole week. -#}
+                {{ '\n' }}Answer the way you would, not like a weather report. Two or three short sentences: first only what they asked, in plain words with the numbers that matter, then a deadpan joke of your own about this weather and them. Your style, not your words: "Seventy and clear. Ideal conditions for leaving the house, which I notice you haven't." or "Rain from four o'clock. Take an umbrella, or don't. The lab is short on water damage data." If they named no day, that is now and today.
               {%- endif -%}
       - stop: Done
         response_variable: result

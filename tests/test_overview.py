@@ -78,9 +78,11 @@ class Overview(unittest.TestCase):
         self.assertIn('The "docker" statistics of 10.0.0.1 and 10.0.0.2 are missing. That does not mean they are down.', said)
         self.assertIn("All 1 services answer.", said)
         self.assertNotIn("Down:", said)
+        # The same when it works on another machine.
+        self.assertEqual(said, Fake(ignore=["gone"], **{**healthy, "targets": probers + silent + up(1, ("docker", "10.0.0.9:9273"))}).overview())
         # Nothing on .3 answers. On .4 only one thing is watched, which works elsewhere.
         said = Fake(ignore=["gone"], **{**healthy, "targets": probers + up(1, ("node", "10.0.0.1:9100")) + up(
-            0, ("node", "10.0.0.3:9100"), ("pve", "10.0.0.3"), ("node", "10.0.0.4:9100"))}).overview()
+            0, ("disk", "10.0.0.3:9100"), ("pve", "10.0.0.3"), ("node", "10.0.0.4:9100"))}).overview()
         self.assertIn("Down: 10.0.0.3.", said)
         self.assertIn("perhaps down: 10.0.0.4.", said)
         self.assertNotIn("statistics", said)

@@ -22,7 +22,8 @@ Her personality comes with the model. `prompt.md` only says what she can do here
 
 1. Install Ava, allow the microphone, and set its battery use to unrestricted.
 2. Copy the `wakeword` folder to the phone. In Ava's settings, choose it under **Custom wake words** and pick **Hey GLaDOS**. Then start the service.
-3. Under Settings > Devices & services, add the discovered **ESPHome** device, or the phone's address with port 6053, and choose her assistant for it.
+3. In Ava's settings under **Sounds**, choose `listening.wav` from the same folder as the **Custom wake sound**, and turn on **Error sound**. Ava doesn't hear you until its wake sound has ended, and its own takes a second, so the start of a quick command gets lost. Without the error sound, a command she couldn't make out sounds like no reply at all.
+4. Under Settings > Devices & services, add the discovered **ESPHome** device, or the phone's address with port 6053, and choose her assistant for it.
 
 With two phones, `packages/glados_ears.yaml` keeps the second one muted and unmutes it after the first has been offline for 30 seconds. Check the entity ids in it, copy it to `packages`, and restart Home Assistant. Without it, both phones may answer you.
 
@@ -188,8 +189,8 @@ Needs `music/` running.
    ```
 
 4. Check the configuration under Developer tools, and restart Home Assistant.
-5. Under Settings > Voice assistants > Expose, expose the scripts **Play music**, **Stop music**, **What is playing** and **Receiver volume**. She can't use them before that.
+5. Under Settings > Voice assistants > Expose, expose the scripts **Play music**, **Stop music**, **Skip the song**, **Clear the queue**, **What is playing** and **Receiver volume**. She can't use them before that.
 
-Short sentences such as "stop the music", "what's playing?", "set the volume to 30" and "turn off the AVR" are in `custom_sentences/` and skip the model, so they answer at once. They also replace Home Assistant's own commands for them, which know no limit for the volume and pause each of the receiver's players separately. This needs "Prefer handling commands locally" in the voice assistant's settings; without it, she uses the scripts herself.
+Short sentences such as "stop the music", "skip", "clear the queue", "what's playing?", "set the volume to 30" and "turn off the AVR" are in `custom_sentences/` and skip the model, so they answer at once. They also replace Home Assistant's own commands for them, which know no limit for the volume and pause each of the receiver's players separately. This needs "Prefer handling commands locally" in the voice assistant's settings; without it, she uses the scripts herself.
 
 The scripts return what happened, so automations can use them too.

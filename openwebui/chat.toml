@@ -54,6 +54,7 @@ num_ctx = 8192      # fits 8 GB as is; README.md says how to get 16384
 # What she can do besides talk. Both models get a tool when its token is set.
 [tools.todo]          # todo/README.md
 id = "glados-todo"
+headers = { X-Chat-Id = "{{CHAT_ID}}" }   # Open WebUI fills it in, so that "and the other one" works within a chat
 name = "GLaDOS todo list"
 token = "TODO_TOKEN"                # the environment variable that holds it
 url = "http://192.168.1.140:8771"   # the Tesla P4, as Open WebUI reaches it

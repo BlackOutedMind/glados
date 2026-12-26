@@ -79,6 +79,14 @@ class Jukebox:
         self.waiting = collections.deque(songs)
         return len(songs)
 
+    def clear(self):
+        """Forget what is waiting. The song that is on stays. Returns how many songs that were."""
+        count = len(self.waiting)
+        self.waiting.clear()
+        if self.repeat == QUEUE:      # it would put this song back in line
+            self.repeat = ONCE
+        return count
+
     def skip(self):
         """On to the next song. Returns the skipped one."""
         skipped = self.current

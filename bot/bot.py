@@ -47,7 +47,8 @@ JUST_LOOP = re.compile(r"\bloop\b(?!.*\b(?:song|this|it|one|track|musica|essa|es
 ONE_SONG = re.compile(r"\b(?:song|track|musica)\b")
 TODO_NAMES = {t["function"]["name"] for t in TODO_TOOLS}
 CALENDAR_NAMES = {t["function"]["name"] for t in CALENDAR_TOOLS}
-HOME_MUSIC = {"play_music": "play", "stop_music": "stop", "now_playing": "playing", "set_volume": "volume"}   # tool: path in music/
+HOME_MUSIC = {"play_music": "play", "stop_music": "stop", "now_playing": "playing", "set_volume": "volume",
+              "skip_song": "skip", "clear_queue": "clear"}   # tool: path in music/
 REPLYING = "\n(They are replying to "    # in front of the message that someone replies to
 MAX_FILE = 25 * 1024 * 1024
 
@@ -55,7 +56,7 @@ CALL_RULES = """You are in a voice call and your words are spoken aloud by a voi
 
 HELP = """**Talk to me** by mentioning me, replying to me, or with `!glados <text>`. In a call, say my name.
 **Calls:** `!join [channel]`, `!leave`, `!say <text>`, `!listen on|off`, `!transcribe` (with an audio file)
-**Music:** `!play [song or link]` plays it, or queues it if something is on. `!queue`, `!skip`, `!stop`
+**Music:** `!play [song or link]` plays it, or queues it if something is on. `!queue`, `!skip`, `!clear`, `!stop`
 `!repeat [on|off]` (this song), `!loop [on|off]` (the whole queue), `!shuffle`, `!radio [artist or album]` (random songs from the library)
 **Game nights:** `!event <day> [hour] [name]`, `!poll [hours open] [start hour]`
 **Memes:** `!learn [YouTube link or file] [0:10-0:25] phrase | other phrase => answer`, `!memes`, `!meme <name>`, `!triggers <name> => phrase | phrase`, `!rename <name> => <new name>`, `!unlearn <name>`
@@ -171,6 +172,7 @@ class Glados(commands.Bot):
         self.wake = wake_pattern(settings.wake_words)
         self.minecraft = self.alerts = None
         self.profile_checked = False
+        self.shown = None   # the status Discord shows for her
 
     async def setup_hook(self):
         s = self.settings
@@ -181,6 +183,7 @@ class Glados(commands.Bot):
         self.add_view(polls.PollView(self.polls))
         await self.add_cog(Commands(self))
         self.tick.start()
+        self.show_status.start()
         if s.reactor_url:
             self.minecraft = Minecraft(self, s.reactor_url, s.reactor_token, s.minecraft_batch)
             self.following = asyncio.create_task(self.minecraft.follow())
@@ -202,6 +205,7 @@ class Glados(commands.Bot):
 
     async def on_ready(self):
         log.info("Signed in as %s in %d servers", self.user, len(self.guilds))
+        self.shown = None   # signing in again resets it
         if not self.profile_checked:
             self.profile_checked = True
             await self.update_profile()
@@ -273,6 +277,33 @@ class Glados(commands.Bot):
 
     @tick.before_loop
     async def before_tick(self):
+        await self.wait_until_ready()
+
+    async def orchestrator_status(self):
+        async with self.http_session.get(self.settings.orchestrator.rstrip("/") + "/orchestrator/status",
+                                         timeout=aiohttp.ClientTimeout(total=5)) as r:
+            r.raise_for_status()
+            return await r.json()
+
+    @tasks.loop(seconds=5)
+    async def show_status(self):
+        """Online while her model is loaded, away while it isn't or can't be reached."""
+        try:
+            # An orchestrator from before this was added doesn't say.
+            loaded = (await self.orchestrator_status()).get("llm_loaded", True)
+        except (aiohttp.ClientError, TimeoutError, ValueError):
+            loaded = False
+        wanted = discord.Status.online if loaded else discord.Status.idle
+        if wanted != self.shown and self.is_ready():
+            self.shown = wanted
+            try:
+                await self.change_presence(status=wanted)
+            except (discord.DiscordException, aiohttp.ClientError, OSError) as e:
+                self.shown = None
+                log.warning("Could not change her status: %s", e)
+
+    @show_status.before_loop
+    async def before_show_status(self):
         await self.wait_until_ready()
 
     # Actions. Each checks what the person who asked may do, and raises Problem if it can't be done.
@@ -398,6 +429,13 @@ class Glados(commands.Bot):
         if box.current:
             return f"{name} Playing {box.current.title}."
         return f"{name} The radio picks the next one." if box.radio else f"{name} The queue is empty."
+
+    def do_clear(self, member):
+        box = self.jukebox_of(member)
+        count = box.clear()
+        name = box.current.title if box.current else "the radio"
+        return (f"The queue is empty now, without {count} song{'s' * (count != 1)}." if count else "The queue was already empty.") + (
+            " The radio goes on after this song." if box.radio and box.current else f" Only {name} is left.")
 
     def do_repeat(self, member, what):
         """Repeat this song, the whole queue, or nothing."""
@@ -576,6 +614,8 @@ class Glados(commands.Bot):
                 return await self.do_radio(member, channel, str(get("query") or ""))
             if name == "skip_song":
                 return self.do_skip(member)
+            if name == "clear_queue":
+                return self.do_clear(member)
             if name == "repeat_music":
                 what, words = str(get("what") or SONG).lower(), days.plain(said)
                 if HER_WORDS.search(words):
@@ -828,6 +868,11 @@ class Commands(commands.Cog):
     async def skip(self, ctx):
         await ctx.reply(self.bot.do_skip(ctx.author))
 
+    @commands.command(aliases=["limpa", "limpar"])
+    @commands.guild_only()
+    async def clear(self, ctx):
+        await ctx.reply(self.bot.do_clear(ctx.author))
+
     async def _repeat(self, ctx, what, switch):
         """Without a word it switches between on and off."""
         if switch.lower() not in ON | OFF | {""}:
@@ -1056,11 +1101,9 @@ class Commands(commands.Cog):
 
     @commands.command()
     async def status(self, ctx):
-        lines, s = [], self.bot.settings
+        lines = []
         try:
-            async with self.bot.http_session.get(s.orchestrator.rstrip("/") + "/orchestrator/status",
-                                                 timeout=aiohttp.ClientTimeout(total=5)) as r:
-                status = await r.json()
+            status = await self.bot.orchestrator_status()
             nodes = status["nodes"]
             lines.append("Chat: " + (f"on {status['route_to']}, {nodes[status['route_to']]['model']}" if status["route_to"]
                                      else "no machine is free"))

@@ -56,6 +56,7 @@ TOOLS = [
     tool("shuffle_queue", "Shuffle the songs that are waiting. For 'shuffle' or 'embaralha a fila'."),
     tool("read_queue", "Read what is playing now and which songs come next. For 'what's playing?', 'what song is this?' or "
          "'what's next?'."),
+    tool("clear_queue", "Empty the queue, but let the song that is on play to its end. For 'clear the queue' or 'limpa a fila'."),
     tool("stop_music", "Stop the music and empty the queue. Not for the next song."),
     tool("join_voice", "Join a voice call. For 'entra na call'.",
          channel=text("Leave out to join the person who asked")),
@@ -141,6 +142,9 @@ HOME_TOOLS = [
          "or 'toca uma música'.", query=text("The song, artist or station in their own words. Leave out if they named none"),
          volume=number("Only if they named one, as in 'play it at 30'")),
     tool("stop_music", "Stop or pause the music at their home."),
+    tool("skip_song", "Go to the next song at their home, or back to the one before. For 'skip', 'next song' or 'pula essa'.",
+         direction=text("previous only to go back a song", enum=["next", "previous"])),
+    tool("clear_queue", "Empty the music queue at their home. For 'clear the queue' or 'limpa a fila'."),
     tool("now_playing", "Read what is playing at their home. For 'what's playing?' or 'what song is this?'."),
     tool("set_volume", "Change the volume of the receiver at their home. For 'volume 30', 'louder' or 'mute it'. If it asks whether they "
          "are sure and they say yes, call it again with the same number.", level=number("The number they said"),
@@ -175,7 +179,7 @@ INTENTS = {
                                r"|\b(?:lights?|lamps?)\b.{0,20}\b(?:on|off)$|\b(?:brighter|dimmer|darker|warmer|cooler)$"),
 }
 # "Play it again" and "play the radio" sound like a wish for a song, but another tool does them.
-ALSO = {"play_music": {"play_radio", "skip_song", "repeat_music", "shuffle_queue", "read_queue", "stop_music", "play_meme"}}
+ALSO = {"play_music": {"play_radio", "skip_song", "clear_queue", "repeat_music", "shuffle_queue", "read_queue", "stop_music", "play_meme"}}
 COMMANDS = {"create_event": "!event", "post_poll": "!poll", "make_brat": "!brat", "play_music": "!play", "control_home": "naming the light or room"}
 _BY_NAME = {t["function"]["name"]: t for t in [*HOME_TOOLS, *TOOLS, MEME_TOOL, MINECRAFT_TOOL]}
 
