@@ -236,6 +236,38 @@ class Permissions(unittest.IsolatedAsyncioTestCase):
                                  ("get_weather", {})])
         self.assertEqual(await self.run_tool(owner, "x", "add_todo", item="x"), "Added.")
 
+    async def test_home_is_only_for_its_owner_and_only_in_private(self):
+        s, asked = self.bot.settings, []
+        s.todo_url, s.todo_token, s.todo_users, s.music_url = "http://todo", "x", {7}, "http://music"
+
+        async def service(action, arguments):
+            asked.append((action, arguments))
+            return "Done."
+
+        self.bot.todo = self.bot.music_at_home = service
+        owner, other = Fake(id=7, display_name="Ana"), Fake(id=8, display_name="Bruno")   # no server, so a direct message
+        home = {t["function"]["name"] for t in brain.HOME_TOOLS}
+        offered = lambda guild, member: {t["function"]["name"] for t in self.bot.tools_for(guild, member)}   # noqa: E731
+        self.assertLessEqual(home, offered(None, owner))
+        self.assertEqual(home & offered(None, other), set())
+        self.assertNotIn("control_home", offered(self.member().guild, owner))
+        for name in home:
+            self.assertIn("isn't theirs", await self.run_tool(other, "x", name))
+        self.assertEqual(asked, [])
+        await self.run_tool(owner, "x", "play_music", query="some music", volume=30)
+        await self.run_tool(owner, "x", "now_playing")
+        await self.run_tool(owner, "lights off", "control_home")
+        self.assertEqual(asked, [("play", {"query": "", "volume": 30}), ("playing", {}),
+                                 ("control_home", {"request": "lights off", "conversation": "discord-7"})])
+        # On a server the same words still mean the call.
+        in_a_server = self.member()
+        in_a_server.id = 7
+        self.assertIn("Failed", await self.run_tool(in_a_server, "x", "play_music"))
+        self.assertIn("no such tool", await self.run_tool(in_a_server, "x", "control_home"))
+        self.assertEqual(len(asked), 3)
+        s.music_url = ""
+        self.assertEqual(home & offered(None, owner), {"control_home"})
+
     async def test_event(self):
         said = "marca o jogo pra sábado às 9"
         self.assertIn("Manage Events", await self.run_tool(self.member(), said, "create_event", day="sexta"))

@@ -81,6 +81,21 @@ TODO_TOOLS = [
     tool("receiver_power", "Turn the receiver (the AVR, the home theater) at their home on or off. For 'turn off the AVR' or 'liga o "
          "receiver'.", ["power"], power=text("on or off", enum=["on", "off"])),
 ]
+# In direct messages with the same people, music means the receiver at home, and she can reach the rest of the house.
+HOME_TOOLS = [
+    tool("play_music", "Play music at their home, on the receiver (the AVR, the home theater). For 'play Still Alive', 'play Sirius XM' "
+         "or 'toca uma música'.", query=text("The song, artist or station in their own words. Leave out if they named none"),
+         volume=number("Only if they named one, as in 'play it at 30'")),
+    tool("stop_music", "Stop or pause the music at their home."),
+    tool("now_playing", "Read what is playing at their home. For 'what's playing?' or 'what song is this?'."),
+    tool("set_volume", "Change the volume of the receiver at their home. For 'volume 30', 'louder' or 'mute it'. If it asks whether they "
+         "are sure and they say yes, call it again with the same number.", level=number("The number they said"),
+         change=text("For louder, quieter, mute and unmute. Leave out when they said a number", enum=["up", "down", "mute", "unmute"])),
+    tool("control_home", "Control or ask about the lights and other devices at their home. For 'turn off the bedroom lights', 'couch light "
+         "to 15% and warm' or 'apaga tudo'. Not for music, the receiver, the weather or tasks. Without a room, as in 'lights off', they mean "
+         "the whole house.", ["request"],
+         request=text("Everything they want done, in one full English sentence with the lights or rooms they named")),
+]
 # For everyone else: any city, but not the owner's home.
 CITY_WEATHER_TOOL = tool("get_weather", "Read the weather in a city now and the forecast for the coming days. For 'what's the weather in "
                          "London?' or 'vai chover em Lisboa?'. If they named no city, ask which.", ["place"],
