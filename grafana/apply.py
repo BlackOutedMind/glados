@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Connect Grafana to GLaDOS: critical alerts to her, and a read-only token for "how are my servers?".
 
-  apply.py --print    show the rules, contact nothing
-  apply.py            set everything up, or bring it up to date
+  apply.py            connect the two, or bring the connection up to date
+  apply.py --rules    also add the critical alerts of alerts.toml
+  apply.py --print    show those alerts, contact nothing
 
 Needs GRAFANA_URL and ALERT_TOKEN (from bot/.env), and asks for an administrator's login, which isn't stored.
 Optional: IGNORE_SERVICES, names of services that may be down, separated by commas. ALERTS_URL, if the bot is elsewhere.
@@ -83,7 +84,8 @@ class Grafana:
             sys.exit(f"Cannot reach {self.url}: {e.reason}")
 
 
-def apply_alerts(grafana, rules, alerts_url, token, ignore):
+def apply_rules(grafana, rules, ignore):
+    """Returns the name of the Prometheus they ask."""
     sources = [s for s in grafana.call("GET", "/api/datasources") if s["type"] == "prometheus"]
     if not sources:
         sys.exit("Grafana has no Prometheus data source.")
@@ -94,7 +96,11 @@ def apply_alerts(grafana, rules, alerts_url, token, ignore):
     built = [build_rule(r, source["uid"], ignore) for r in rules]
     grafana.call("PUT", f"/api/v1/provisioning/folder/{FOLDER}/rule-groups/{NAME}",
                  {"title": NAME, "folderUid": FOLDER, "interval": EVERY, "rules": built})
+    return source["name"]
 
+
+def connect(grafana, alerts_url, token):
+    """Every critical alert goes to her, whoever made it."""
     point = {"uid": "glados", "name": NAME, "type": "webhook", "disableResolveMessage": False,
              "settings": {"url": alerts_url, "httpMethod": "POST", "authorization_scheme": "Bearer",
                           "authorization_credentials": token}}
@@ -105,7 +111,12 @@ def apply_alerts(grafana, rules, alerts_url, token, ignore):
         grafana.call("POST", "/api/v1/provisioning/contact-points", point)
     # The endpoint replaces all policies, so send back the others too.
     grafana.call("PUT", "/api/v1/provisioning/policies", with_route(grafana.call("GET", "/api/v1/provisioning/policies")))
-    return source["name"]
+
+
+def other_rules(grafana):
+    """[(title, severity)] of the rules that aren't from here."""
+    return [(r["title"], (r.get("labels") or {}).get("severity") or "none")
+            for r in grafana.call("GET", "/api/v1/provisioning/alert-rules") if r["folderUID"] != FOLDER]
 
 
 def reader_token(grafana):
@@ -121,6 +132,7 @@ def reader_token(grafana):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--print", action="store_true", dest="show", help="show the rules and exit")
+    parser.add_argument("--rules", action="store_true", help="also add the alerts of alerts.toml")
     args = parser.parse_args()
     with open(Path(__file__).with_name("alerts.toml"), "rb") as f:
         rules = tomllib.load(f)["rule"]
@@ -134,8 +146,19 @@ def main():
     user = os.environ.get("GRAFANA_USER") or input("Grafana administrator [admin]: ").strip() or "admin"
     grafana = Grafana(url, user, os.environ.get("GRAFANA_PASSWORD") or getpass.getpass("Password: "))
 
-    source = apply_alerts(grafana, rules, os.environ.get("ALERTS_URL") or "http://192.168.1.110:8772/alerts", token, ignore)
-    print(f'{len(rules)} critical alerts are in the folder "{NAME}", measured by {source}, and go to her.')
+    if others := other_rules(grafana):
+        print("Grafana already has these alert rules. They stay, and the critical ones will go to her:")
+        print("\n".join(f"  {title} (severity: {severity})" for title, severity in others))
+    print("These will be added or updated:\n" + "\n".join(f"  {r['title']}" for r in rules)
+          if args.rules else "No alert rules will be added.")
+    if input("Go on? [y/N] ").strip().lower() not in ("y", "yes"):
+        sys.exit("Nothing was changed.")
+
+    connect(grafana, os.environ.get("ALERTS_URL") or "http://192.168.1.110:8772/alerts", token)
+    print("Critical alerts go to her now.")
+    if args.rules:
+        source = apply_rules(grafana, rules, ignore)
+        print(f'{len(rules)} critical alerts are in the folder "{NAME}", measured by {source}.')
     key = reader_token(grafana)
     if key:
         print(f"For the server overview, add this line to todo/.env and recreate that container:\nGRAFANA_TOKEN={key}")
