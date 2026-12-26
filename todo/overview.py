@@ -17,7 +17,7 @@ QUERIES = {
     "services": "probe_success",
     # Down now and all day, and already watched a day ago.
     "old": "max_over_time(probe_success[1d]) == 0 and probe_success offset 1d == 0",
-    "targets": "up == 0",
+    "targets": "up",
     # Every machine of a cluster reports all of it, so keep one of each. A guest counts as down only if it starts by itself.
     "guests": 'max by (id) (pve_up{id=~"node/.*"}) == 0 or (max by (id) (pve_up) == 0 and on (id) max by (id) (pve_onboot_status) == 1)',
     "names": "max by (id, name) (pve_guest_info)",
@@ -39,6 +39,51 @@ def several(things, most=6):
 
 def machine(labels):
     return labels.get("server") or labels.get("nodename") or labels.get("instance", "?").rpartition(":")[0] or labels["instance"]
+
+
+def service(labels):
+    return labels.get("service") or labels.get("instance", "?")
+
+
+def address(labels):
+    """The machine behind a target: 10.0.0.5 for 10.0.0.5:9100 and for http://10.0.0.5:8080/health."""
+    instance = labels.get("instance", "?")
+    return urllib.parse.urlsplit(instance if "://" in instance else f"//{instance}").hostname or instance
+
+
+def machines(targets, probes, expected=lambda service: True):
+    """(down, may be down, {job: machines}): which machines are gone, and which only lack one exporter's answer.
+
+    One silent exporter says little about its machine, so a machine is down only if nothing on it answers.
+    A service that isn't expected to run says nothing when it doesn't.
+    """
+    probed = {(labels.get("job"), labels.get("instance")) for labels, _ in probes}
+    names, answers, silent, works = {}, {}, {}, set()
+    for labels, _ in [*targets, *probes]:
+        host = address(labels)
+        names[host] = labels.get("server") or names.get(host, host)
+    for labels, value in probes:
+        if value > 0 or expected(service(labels)):
+            answers.setdefault(address(labels), []).append(value > 0)
+    for labels, value in targets:
+        host, job = address(labels), labels.get("job", "?")
+        if (job, labels.get("instance")) in probed:   # up only says that the prober works
+            continue
+        answers.setdefault(host, []).append(value > 0)
+        if value > 0:
+            works.add(job)
+        else:
+            silent.setdefault(host, []).append(job)
+    down, perhaps, exporters = [], [], {}
+    for host, jobs in silent.items():
+        if not any(answers[host]) and len(answers[host]) > 1:
+            down.append(names[host])
+        elif not any(answers[host]) and jobs[0] in works:
+            perhaps.append(names[host])
+        else:   # the machine answers elsewhere, or this exporter is silent everywhere
+            for job in jobs:
+                exporters.setdefault(job, []).append(names[host])
+    return down, perhaps, exporters
 
 
 class Servers:
@@ -115,18 +160,24 @@ class Servers:
             return found.get(name) or []
 
         names = {labels["id"]: labels.get("name") or labels["id"] for labels, _ in got("names", "the virtual machines")}
-        services = {labels.get("service") or labels.get("instance", "?"): value for labels, value in got("services", "the services")}
-        services = {name: value for name, value in services.items() if self.wanted(name)}
-        old = {labels.get("service") or labels.get("instance", "?") for labels, _ in found.get("old") or []}
+        probes = got("services", "the services")
+        services = {service(labels): value for labels, value in probes if self.wanted(service(labels))}
+        old = {service(labels) for labels, _ in found.get("old") or []}
         down = [name for name, value in services.items() if value == 0 and name not in old]
-        down += [machine(labels) for labels, _ in got("targets", "the machines") if self.wanted(machine(labels))]
+        gone, perhaps, exporters = machines(got("targets", "the machines"), probes, self.wanted)
+        down += [name for name in gone if self.wanted(name)]
         guests = [names.get(labels["id"]) or labels["id"].partition("/")[2] for labels, _ in got("guests", "the virtual machines")]
         down += [name for name in guests if self.wanted(name)]
         if down:
             said.append(f"Down: {several(down)}.")
         if long := [name for name, value in services.items() if value == 0 and name in old]:
             said.append(f"Down for more than a day: {several(long)}.")
-        if services and not down:
+        if perhaps := [name for name in perhaps if self.wanted(name)]:
+            said.append(f"Not answering, so perhaps down: {several(perhaps)}.")
+        for job, hosts in exporters.items():
+            if hosts := [name for name in hosts if self.wanted(name)]:
+                said.append(f'The "{job}" statistics of {several(hosts)} are missing. That does not mean they are down.')
+        if services and not any(value == 0 and name not in old for name, value in services.items()):
             up = sum(1 for value in services.values() if value)
             said.append(f"The other {up} services answer." if long else f"All {up} services answer.")
         if pools := got("pools", "the ZFS pools"):

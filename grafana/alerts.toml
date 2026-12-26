@@ -16,10 +16,11 @@ unanswered = true         # the only one that also fires when Prometheus doesn't
 [[rule]]
 id = "machine-down"
 title = "Machine does not answer"
-expr = 'max by (instance, server) (up{job!="prometheus"})'
+# Only what measures the machine itself: another exporter can stop while its machine is fine.
+expr = 'max by (host) (label_replace(up{job=~"node.*|proxmox|pve.*"}, "host", "$1", "instance", "([^:]+).*"))'
 below = 1
 for = "5m"
-summary = "{{ if $labels.server }}{{ $labels.server }}{{ else }}{{ $labels.instance }}{{ end }} has not answered for 5 minutes."
+summary = "{{ $labels.host }} has not answered for 5 minutes."
 
 [[rule]]
 id = "service-down"
