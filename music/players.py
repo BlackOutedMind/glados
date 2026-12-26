@@ -159,6 +159,14 @@ class HomeAssistant:
     async def media(self, service, entity, **data):
         await self._call("POST", f"/api/services/media_player/{service}", {"entity_id": entity, **data})
 
+    async def ask(self, domain, service, entity):
+        """What a service answers about one entity."""
+        answer = await self._call("POST", f"/api/services/{domain}/{service}?return_response", {"entity_id": entity})
+        return ((answer.get("service_response") if isinstance(answer, dict) else None) or {}).get(entity) or {}
+
+    async def remove_from_queue(self, entity, ids):
+        await self._call("POST", "/api/services/heos/remove_from_queue", {"entity_id": entity, "queue_ids": ids})
+
     async def state(self, entity):
         return await self._call("GET", f"/api/states/{entity}")
 
@@ -311,28 +319,52 @@ class Home:
         heos = await self.ha.state(self.heos) if self.ha.configured and self.heos else {}
         if heos.get("state") != "playing":
             raise PlayerError("No music is playing, so there is nothing to skip.")
-        if not (heos.get("attributes") or {}).get("supported_features", 0) & (PREVIOUS_TRACK if back else NEXT_TRACK):
+        # Library songs are in the receiver's own queue, but it doesn't always offer to skip them, so go to the next number.
+        queue, at = await self._receiver_queue(heos)
+        to = None if at is None else at + (-1 if back else 1)
+        if to is not None and 0 <= to < len(queue):
+            await self.ha.media("play_media", self.heos, media_content_type="queue", media_content_id=str(queue[to]["queue_id"]))
+        elif (heos.get("attributes") or {}).get("supported_features", 0) & (PREVIOUS_TRACK if back else NEXT_TRACK):
+            await self.ha.media("media_previous_track" if back else "media_next_track", self.heos)
+        elif queue and at is not None:
+            raise PlayerError(f"There is no song {'before' if back else 'after'} this one.")
+        else:
             raise PlayerError("What is playing can't be skipped. It is a radio station or a single song. Ask for something else instead.")
-        await self.ha.media("media_previous_track" if back else "media_next_track", self.heos)
+        self.library_title = ""   # it was the song before
         await asyncio.sleep(2)
         title = ((await self.ha.state(self.heos)).get("attributes") or {}).get("media_title")
-        return f"{'Went back' if back else 'Skipped'}." + (f" Now playing {title}." if title else "")
+        return f"{'Went back' if back else 'Skipped'}." + (f" Now playing {title}." if title and title.lower() != "url stream" else "")
+
+    async def _receiver_queue(self, heos):
+        """(the songs in the receiver's own queue, the place of the one that plays or None)."""
+        try:
+            queue = (await self.ha.ask("heos", "get_queue", self.heos)).get("queue") or []
+        except PlayerError as e:
+            log.warning("The receiver's queue: %s", e)
+            return [], None
+        current = (heos.get("attributes") or {}).get("media_queue_id")
+        return queue, next((i for i, song in enumerate(queue) if song.get("queue_id") == current), None)
 
     async def clear(self):
-        """Forget what comes next, and keep the song that is on. Spotify has no command for that."""
+        """Forget what comes next, and keep the song that is on."""
         now, here = await self.spotify_now()
-        item, device = now.get("item") or {}, now.get("device") or {}
+        item, device, on_spotify = now.get("item") or {}, now.get("device") or {}, here and now.get("is_playing")
+        heos = await self.ha.state(self.heos) if self.ha.configured and self.heos and not on_spotify else {}
+        plays, (queue, at) = heos.get("state") == "playing", await self._receiver_queue(heos) if heos else ([], None)
+        if queue and (at is None or not plays):   # nobody hears these now
+            await self.ha.media("clear_playlist", self.heos)
+            return "The receiver's queue is empty now."
+        if len(queue) > 1:
+            others = [song["queue_id"] for i, song in enumerate(queue) if i != at]
+            await self.ha.remove_from_queue(self.heos, others)
+            return f"The queue is empty now, without {len(others)} song{'s' * (len(others) != 1)}. This song plays to its end."
+        if plays:
+            return "Nothing else is queued."
         if now.get("is_playing") and self.is_phone(device):
             raise PlayerError(f"Spotify is playing on {device.get('name') or 'a phone'}, so its queue was left alone.")
-        heos = await self.ha.state(self.heos) if self.ha.configured and self.heos else {}
-        if heos.get("state") == "playing" and not (here and now.get("is_playing")):
-            if (heos.get("attributes") or {}).get("supported_features", 0) & NEXT_TRACK:
-                await self.ha.media("clear_playlist", self.heos)
-                return "The receiver's queue is empty. The song may have stopped with it."
-            return "Nothing is queued. The receiver plays a radio station or a single song."
         if not item.get("uri") or not device.get("id") or self.is_phone(device):
             return "Nothing is queued."
-        # Playing only this song, from where it is, drops the album or playlist around it. Songs that someone put in
+        # Spotify has no command for this. Playing only this song, from where it is, drops the album or playlist around it. Songs that someone put in
         # the queue by hand survive that, and can only be skipped one by one, so that happens without sound.
         before = await self._queued(item["uri"])
         if not before:

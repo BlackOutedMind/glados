@@ -84,6 +84,7 @@ class Service(unittest.IsolatedAsyncioTestCase):
         self.avr = {"state": "playing", "attributes": {"source": "NET", "volume_level": 0.3}}
         self.heos = {"state": "playing", "attributes": {"source_list": ["SiriusXM Chill", "Octane"]}}
         self.playing, self.comes_back = {}, False
+        self.queue = []                       # the receiver's own
         self.by_hand, self.context = [], []   # what Spotify plays next
         self.login, self.refreshed_with = {"access_token": "t", "expires_in": 3600}, []
         self.devices = [{"id": "avr", "name": "Home Theater", "type": "AVR"}]
@@ -118,6 +119,8 @@ class Service(unittest.IsolatedAsyncioTestCase):
             if path == "/v1/me/player/pause":
                 self.playing["is_playing"] = self.comes_back
                 self.comes_back = False
+            if path == "/api/services/heos/get_queue":
+                return web.json_response({"service_response": {body["entity_id"]: {"queue": self.queue}}})
             if path.startswith("/api/states/"):
                 return web.json_response(self.avr if path.endswith("avr") else self.heos)
             return web.json_response([])
@@ -237,11 +240,22 @@ class Service(unittest.IsolatedAsyncioTestCase):
 
         self.enterContext(mock.patch.object(players.asyncio, "sleep", mock.AsyncMock()))
         self.assertIn("can't be skipped", (await self.post("/skip"))["message"])        # a radio station
-        self.assertIn("radio station", (await self.post("/clear"))["message"])
+        self.assertEqual((await self.post("/clear"))["message"], "Nothing else is queued.")
         self.heos["attributes"] |= {"supported_features": 48, "media_title": "Track 2"}
         self.assertEqual((await self.post("/skip_song", direction="previous"))["result"], "Went back. Now playing Track 2.")
+        # Library songs in the receiver's own queue, which doesn't offer to skip them.
+        self.queue = [{"queue_id": n, "song": "Url Stream"} for n in (1, 2, 3)]
+        self.heos["attributes"] |= {"supported_features": 0, "media_queue_id": 2, "media_title": "Url Stream"}
+        self.assertEqual((await self.post("/skip"))["message"], "Skipped.")
+        self.assertEqual(self.sent("POST", "/api/services/media_player/play_media")[-1]["media_content_id"], "3")
+        self.assertIn("without 2 songs", (await self.post("/clear"))["message"])
+        self.assertEqual(self.sent("POST", "/api/services/heos/remove_from_queue")[-1]["queue_ids"], [1, 3])
+        self.heos["attributes"]["media_queue_id"] = 3
+        self.assertEqual((await self.post("/skip"))["message"], "There is no song after this one.")
+        self.heos["attributes"]["media_queue_id"] = None        # the radio plays, the queue waits
         self.assertIn("queue is empty", (await self.post("/clear"))["message"])
         self.assertTrue(self.sent("POST", "/api/services/media_player/clear_playlist"))
+        self.queue = []
         # Spotify: by hand she queued one and two, and the album goes on with three.
         self.playing, self.by_hand, self.context = on("now"), ["one", "two"], ["three"]
         self.assertEqual((await self.post("/skip"))["message"], "Skipped. Now playing one.")
@@ -252,6 +266,7 @@ class Service(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(self.sent("PUT", "/v1/me/player/play")[-1]["position_ms"], 5000)
         self.assertEqual([m["is_volume_muted"] for m in self.sent("POST", "/api/services/media_player/volume_mute")], [True, False])
         self.assertEqual((await self.post("/clear"))["message"], "Nothing is queued.")
+        self.heos["state"] = "idle"
         self.playing, self.context = on("now", device={"id": "p", "name": "Phone", "type": "Smartphone"}), ["three"]
         self.assertIn("left alone", (await self.post("/clear"))["message"])
         self.assertEqual(self.context, ["three"])
