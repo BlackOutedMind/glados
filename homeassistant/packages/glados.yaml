@@ -37,6 +37,22 @@ rest_command:
     content_type: "application/json"
     payload: "{}"
     timeout: 30
+  glados_skip_song:
+    url: "http://192.168.1.140:8780/skip"
+    method: post
+    headers:
+      Authorization: !secret glados_music_auth
+    content_type: "application/json"
+    payload: "{{ {'direction': direction} | to_json }}"
+    timeout: 45
+  glados_clear_queue:
+    url: "http://192.168.1.140:8780/clear"
+    method: post
+    headers:
+      Authorization: !secret glados_music_auth
+    content_type: "application/json"
+    payload: "{}"
+    timeout: 45
 
 script:
   glados_play_music:
@@ -89,6 +105,51 @@ script:
           result:
             message: >-
               {{ (answer | default({})).get('content', {}).get('message', 'The music service does not answer.') }}
+      - stop: Done
+        response_variable: result
+
+  glados_skip_song:
+    alias: Skip the song
+    description: >-
+      Goes to the next song at home, or back to the one before, for "skip", "next song", "I don't like this one, next" or "go back".
+      Tell the user the returned message.
+    mode: queued
+    fields:
+      direction:
+        name: Direction
+        description: previous only to go back a song. Leave out for the next one.
+        example: next
+        required: false
+        selector:
+          select:
+            options: ["next", "previous"]
+    sequence:
+      - action: rest_command.glados_skip_song
+        data:
+          direction: "{{ direction | default('', true) }}"
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          result:
+            message: >-
+              {{ (answer | default({})).get('content', {}).get('message', 'The music service does not answer. Nothing was changed.') }}
+      - stop: Done
+        response_variable: result
+
+  glados_clear_queue:
+    alias: Clear the queue
+    description: >-
+      Empties the music queue at home, for "clear the queue" or "forget the other songs". The song that is on keeps playing.
+      Takes no arguments. Tell the user the returned message.
+    mode: single
+    sequence:
+      - action: rest_command.glados_clear_queue
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          result:
+            message: >-
+              {{ (answer | default({})).get('content', {}).get('message', 'The music service does not answer. Nothing was changed.') }}
       - stop: Done
         response_variable: result
 
@@ -173,6 +234,24 @@ intent_script:
         data:
           level: "{{ level | default('') }}"
           change: "{{ change | default('') }}"
+        response_variable: answer
+      - stop: Done
+        response_variable: answer
+    speech:
+      text: "{{ action_response.message }}"
+  script__glados_skip_song:
+    action:
+      - action: script.glados_skip_song
+        data:
+          direction: "{{ direction | default('') }}"
+        response_variable: answer
+      - stop: Done
+        response_variable: answer
+    speech:
+      text: "{{ action_response.message }}"
+  script__glados_clear_queue:
+    action:
+      - action: script.glados_clear_queue
         response_variable: answer
       - stop: Done
         response_variable: answer

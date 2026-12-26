@@ -179,8 +179,8 @@ Needs `music/` running.
    ```
 
 4. Check the configuration under Developer tools, and restart Home Assistant.
-5. Under Settings > Voice assistants > Expose, expose the scripts **Play music**, **Stop music**, **What is playing** and **Receiver volume**. She can't use them before that.
+5. Under Settings > Voice assistants > Expose, expose the scripts **Play music**, **Stop music**, **Skip the song**, **Clear the queue**, **What is playing** and **Receiver volume**. She can't use them before that.
 
-Short sentences such as "stop the music", "what's playing?", "set the volume to 30" and "turn off the AVR" are in `custom_sentences/` and skip the model, so they answer at once. They also replace Home Assistant's own commands for them, which know no limit for the volume and pause each of the receiver's players separately. This needs "Prefer handling commands locally" in the voice assistant's settings; without it, she uses the scripts herself.
+Short sentences such as "stop the music", "skip", "clear the queue", "what's playing?", "set the volume to 30" and "turn off the AVR" are in `custom_sentences/` and skip the model, so they answer at once. They also replace Home Assistant's own commands for them, which know no limit for the volume and pause each of the receiver's players separately. This needs "Prefer handling commands locally" in the voice assistant's settings; without it, she uses the scripts herself.
 
 The scripts return what happened, so automations can use them too.

@@ -45,7 +45,8 @@ HER_WORDS = re.compile(r"\byou (?:just )?said\b|\b(?:voce|vc) (?:acabou de )?(?:
 JUST_LOOP = re.compile(r"\bloop\b(?!.*\b(?:song|this|it|one|track|musica|essa|esta)\b)")
 ONE_SONG = re.compile(r"\b(?:song|track|musica)\b")
 TODO_NAMES = {t["function"]["name"] for t in TODO_TOOLS}
-HOME_MUSIC = {"play_music": "play", "stop_music": "stop", "now_playing": "playing", "set_volume": "volume"}   # tool: path in music/
+HOME_MUSIC = {"play_music": "play", "stop_music": "stop", "now_playing": "playing", "set_volume": "volume",
+              "skip_song": "skip", "clear_queue": "clear"}   # tool: path in music/
 REPLYING = "\n(They are replying to "    # in front of the message that someone replies to
 MAX_FILE = 25 * 1024 * 1024
 
@@ -53,7 +54,7 @@ CALL_RULES = """You are in a voice call and your words are spoken aloud by a voi
 
 HELP = """**Talk to me** by mentioning me, replying to me, or with `!glados <text>`. In a call, say my name.
 **Calls:** `!join [channel]`, `!leave`, `!say <text>`, `!listen on|off`, `!transcribe` (with an audio file)
-**Music:** `!play [song or link]` plays it, or queues it if something is on. `!queue`, `!skip`, `!stop`
+**Music:** `!play [song or link]` plays it, or queues it if something is on. `!queue`, `!skip`, `!clear`, `!stop`
 `!repeat [on|off]` (this song), `!loop [on|off]` (the whole queue), `!shuffle`, `!radio [artist or album]` (random songs from the library)
 **Game nights:** `!event <day> [hour] [name]`, `!poll [hours open] [start hour]`
 **Memes:** `!learn [YouTube link or file] [0:10-0:25] phrase | other phrase => answer`, `!memes`, `!meme <name>`, `!triggers <name> => phrase | phrase`, `!rename <name> => <new name>`, `!unlearn <name>`
@@ -423,6 +424,13 @@ class Glados(commands.Bot):
             return f"{name} Playing {box.current.title}."
         return f"{name} The radio picks the next one." if box.radio else f"{name} The queue is empty."
 
+    def do_clear(self, member):
+        box = self.jukebox_of(member)
+        count = box.clear()
+        name = box.current.title if box.current else "the radio"
+        return (f"The queue is empty now, without {count} song{'s' * (count != 1)}." if count else "The queue was already empty.") + (
+            " The radio goes on after this song." if box.radio and box.current else f" Only {name} is left.")
+
     def do_repeat(self, member, what):
         """Repeat this song, the whole queue, or nothing."""
         box = self.jukebox_of(member)
@@ -600,6 +608,8 @@ class Glados(commands.Bot):
                 return await self.do_radio(member, channel, str(get("query") or ""))
             if name == "skip_song":
                 return self.do_skip(member)
+            if name == "clear_queue":
+                return self.do_clear(member)
             if name == "repeat_music":
                 what, words = str(get("what") or SONG).lower(), days.plain(said)
                 if HER_WORDS.search(words):
@@ -851,6 +861,11 @@ class Commands(commands.Cog):
     @commands.guild_only()
     async def skip(self, ctx):
         await ctx.reply(self.bot.do_skip(ctx.author))
+
+    @commands.command(aliases=["limpa", "limpar"])
+    @commands.guild_only()
+    async def clear(self, ctx):
+        await ctx.reply(self.bot.do_clear(ctx.author))
 
     async def _repeat(self, ctx, what, switch):
         """Without a word it switches between on and off."""

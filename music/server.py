@@ -37,6 +37,10 @@ TOOLS = {
                     "device": {"type": "string", "description": "Only if they named another computer or phone. Leave out for"
                                                                 " Spotify, the AVR, the receiver or the home theater"}}),
     "stop_music": ("Stop the music at home. For \"stop the music\" or \"turn that off\".", {}),
+    "skip_song": ("Go to the next song at home, or back to the one before. For \"skip\", \"next song\" or \"go back\".",
+                  {"direction": {"type": "string", "enum": ["next", "previous"], "description": "Leave out for the next song"}}),
+    "clear_queue": ("Empty the music queue at home. The song that is on keeps playing. For \"clear the queue\" or \"forget the other"
+                    " songs\".", {}),
     "now_playing": ("Read what is playing at home right now, and the input of the receiver. For \"what's playing?\", \"what song is"
                     " this?\" or \"who sings this?\".", {}),
     "set_volume": ("Change the volume of the receiver (the AVR, the home theater). For \"set the volume to 30\", \"louder\", \"turn it"
@@ -334,6 +338,35 @@ async def stop_playing(music):
     return await attempt(run())
 
 
+async def change_queue(action):
+    async def run():
+        return {"action": "queue", "title": "", "message": await action}
+
+    answer = await attempt(run())
+    log.info("%s", answer["message"])
+    return answer
+
+
+def skip_song(music, body):
+    return change_queue(music.home.skip(back=str(body.get("direction") or "").lower() in ("previous", "back", "last", "before")))
+
+
+async def skip(request):
+    return web.json_response(await skip_song(request.app[MUSIC], await body_of(request)))
+
+
+async def clear(request):
+    return web.json_response(await change_queue(request.app[MUSIC].home.clear()))
+
+
+async def tool_skip(request):
+    return web.json_response({"result": (await skip_song(request.app[MUSIC], await body_of(request)))["message"]})
+
+
+async def tool_clear(request):
+    return web.json_response({"result": (await change_queue(request.app[MUSIC].home.clear()))["message"]})
+
+
 async def play(request):
     return web.json_response(await start_playing(request.app[MUSIC], await body_of(request)))
 
@@ -417,6 +450,8 @@ def make_app(music):
     app.router.add_post("/radio", radio)
     app.router.add_post("/stop", stop)
     app.router.add_post("/stopped", stopped)
+    app.router.add_post("/skip", skip)
+    app.router.add_post("/clear", clear)
     app.router.add_post("/volume", volume)
     app.router.add_post("/playing", playing)
     app.router.add_post("/rescan", rescan)
@@ -427,6 +462,8 @@ def make_app(music):
     app.router.add_post("/stop_music", tool_stop)
     app.router.add_post("/set_volume", tool_volume)
     app.router.add_post("/now_playing", tool_playing)
+    app.router.add_post("/skip_song", tool_skip)
+    app.router.add_post("/clear_queue", tool_clear)
     return app
 
 
