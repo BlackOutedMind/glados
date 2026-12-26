@@ -59,6 +59,12 @@ On the Fire TV, Jellyfin has to be the official app, signed in, with a user it o
 
 More settings in `.env`, if she needs them: `JELLYFIN_URL` (http://192.168.1.140:8096), `FIRE_TV_INPUT`, the receiver's input (Fire TV; `FireTV` fits too), and for more than one Fire TV, `FIRE_TV`, the entity id in Home Assistant, with `JELLYFIN_DEVICE`, the device name under Dashboard > Devices in Jellyfin.
 
+## Server overview
+
+"How are my servers?" gives a few sentences: the alerts that are firing, what is down, the fullest disks and the memory in use. It reads Grafana, and Prometheus through it, so Prometheus needs no open port.
+
+Run `grafana/apply.py`, which prints the line `GRAFANA_TOKEN=...` for `.env`, then `docker compose up -d --build`. The token can only look. Set `GRAFANA_URL` if it isn't `http://192.168.1.110:3000`, and `IGNORE_SERVICES` to the names of services that may be down. For voice, see Servers in `homeassistant/README.md`.
+
 ## Good to know
 
 - `list_inputs`, `switch_receiver` and `receiver_power` use the scripts under Receiver in `homeassistant/README.md`. Without them she says that the inputs are unknown.

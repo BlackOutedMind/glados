@@ -11,6 +11,11 @@ intents:
           - "(turn|switch|shut) [the|my|that|this] (music|song|radio|spotify) off"
           - "stop playing"
           - "pause"
+      # The microphone sometimes misses the first word. This may have been "stop the music", so she asks.
+      - sentences:
+          - "[the] music"
+        slots:
+          unsure: "yes"
   script__glados_now_playing:
     data:
       - sentences:

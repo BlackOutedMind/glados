@@ -153,6 +153,13 @@ script:
 intent_script:
   script__glados_stop_music:
     action:
+      - if: "{{ unsure is defined }}"
+        then:
+          - variables:
+              question:
+                message: I only heard "music". Should it play, or stop?
+          - stop: Asked
+            response_variable: question
       - action: script.glados_stop_music
         response_variable: answer
       - stop: Done

@@ -205,6 +205,7 @@ class Service(unittest.IsolatedAsyncioTestCase):
         for text, query, source, volume in (
                 ("Video Killed the Radio Star", "Video Killed the Radio Star", "", None), ("Take me home", "Take me home", "", None),
                 ("spotify", "", "spotify", None), ("music on the AVR", "", "", None), ("creep, volume 40", "creep", "", 40),
+                ("Play Artemasus Potify.", "Artemasus", "spotify", None), ("I like the way you kiss me from Spotify.", "I like the way you kiss me", "spotify", None),
                 ("play Creep by Radiohead on Spotify on the home theater at 30%", "Creep by Radiohead", "spotify", 30)):
             with self.subTest(text):
                 self.assertEqual(wishes.read(text), wishes.Wish(query, source, volume))
@@ -218,6 +219,8 @@ class Service(unittest.IsolatedAsyncioTestCase):
                                   ("creep radiohead live", "track", songs[2]), ("radiohead", "artist", {"name": "Radiohead"})):
             with self.subTest(query):
                 self.assertEqual(wishes.choose({"track": songs, "artist": [{"name": "Radiohead"}]}, *wishes.split(query)), (kind, best))
+        misheard = {"track": [song("Artemis", "Lindsey Stirling")], "artist": [{"name": "Artemis"}, {"name": "Artemas"}]}
+        self.assertEqual(wishes.choose(misheard, "", "Artemasus", ""), ("artist", {"name": "Artemas"}))
 
     async def test_what_is_playing(self):
         async def says():
@@ -286,6 +289,43 @@ class Service(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.sent("PUT", "/v1/me/player/pause")), 2)
         self.assertEqual(self.sent("POST", "/api/services/media_player/media_stop"), [])   # it could start Spotify again
         self.assertIn("only just stopped", (await self.post("/play_music"))["result"])
+
+    async def test_stop_ends_what_is_starting(self):
+        waiting, home = asyncio.Event(), self.music.home
+
+        async def slow(*_):
+            waiting.set()
+            await asyncio.sleep(30)
+
+        self.playing = {}
+        with mock.patch.object(home, "resume", slow):
+            play = asyncio.create_task(self.post("/play_music"))
+            await waiting.wait()
+            await self.post("/stop")
+            self.assertIn("asked to stop", (await play)["result"])
+        waiting.clear()
+        home.stopped_at = -1e9
+        with mock.patch.object(home, "resume", slow):   # stopped in a Discord call: only what nobody named is dropped
+            play = asyncio.create_task(self.post("/play_music"))
+            await waiting.wait()
+            await self.post("/stopped")
+            self.assertIn("asked to stop", (await play)["result"])
+        self.assertIn("only just stopped", (await self.post("/play_music"))["result"])
+        self.assertIn("Playing Still Alive", (await self.post("/play_music", query="still alive"))["result"])
+        # The radio came on after the stop, because the receiver is slow.
+        stops, naps = [[], [], [], ["the receiver"], [], ["the receiver"], []], mock.AsyncMock()
+        with mock.patch.object(home, "_stop", mock.AsyncMock(side_effect=stops)) as stop, mock.patch.object(players.asyncio, "sleep", naps):
+            home.expect_music()
+            self.assertEqual(await home.stop(), ["the music that was starting"])
+            hushing = home.hushing
+            await asyncio.wait([hushing])
+            self.assertEqual(stop.await_count, 6)
+        # Asking for music again ends the watch.
+        home.hushing = asyncio.create_task(asyncio.sleep(30))
+        watch = home.hushing
+        home.expect_music()
+        await asyncio.wait([watch])
+        self.assertTrue(watch.cancelled())
 
     async def test_spotify_replaces_the_login(self):
         spotify = self.music.spotify

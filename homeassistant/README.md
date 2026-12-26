@@ -84,6 +84,16 @@ Opens Jellyfin on a Fire TV and starts what you name, with the receiver on the r
 
 `prompt.md` has one line about shows. Leave it out if you don't set this up.
 
+## Servers
+
+"How are my servers?" by voice. Needs the to-do list above and the overview in [`todo/`](../todo/README.md#server-overview).
+
+1. Copy `packages/glados_servers.yaml` to the `packages` folder (steps 1 and 2 under Music).
+2. Check the configuration, then reload **Scripts** under Developer tools > YAML.
+3. Under Settings > Voice assistants > Expose, expose the script **Check the servers**.
+
+`prompt.md` has one line about the servers. Leave it out if you don't set this up.
+
 ## Critical alerts
 
 She says Grafana's critical alerts out loud between 9:00 and 22:00, on the first phone that is online. Set up the alerts in [`bot/`](../bot/README.md#grafana-alerts) first.

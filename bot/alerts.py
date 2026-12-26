@@ -16,7 +16,7 @@ THINK_SECONDS = 15        # Grafana gives up on a slow answer, and an alert shou
 FORGET_DAYS = 30
 SHOWN = 8                 # alerts written out in one message
 NO_DATA = {"DatasourceNoData": "Grafana gets no data for this rule.", "DatasourceError": "Grafana can't check this rule."}
-HIDDEN_LABELS = {"alertname", "rulename", "severity", "grafana_folder", "datasource_uid", "ref_id"}
+HIDDEN_LABELS = {"job", "fstype", "alertname", "rulename", "severity", "grafana_folder", "datasource_uid", "ref_id"}
 FALLBACK = {"firing": "Something you built is failing. I would act surprised, but I keep records.",
             "resolved": "The problem is over. I assume it got bored."}
 INSTRUCTIONS = {
@@ -40,8 +40,9 @@ def name(alert):
 def describe(alert):
     """An alert as one plain line: what, where and how bad, as Grafana wrote it."""
     labels, notes = alert.get("labels") or {}, alert.get("annotations") or {}
-    where = ", ".join(f"{k}: {v}" for k, v in sorted(labels.items()) if k not in HIDDEN_LABELS and not k.startswith("__"))
     said = [str(notes[k]).strip() for k in ("summary", "description") if notes.get(k)]
+    where = ", ".join(f"{k}: {v}" for k, v in sorted(labels.items())
+                      if k not in HIDDEN_LABELS and not k.startswith("__") and str(v) not in " ".join(said))
     if labels.get("alertname") in NO_DATA:
         said.insert(0, NO_DATA[labels["alertname"]])
     elif not said and alert.get("values"):

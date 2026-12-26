@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""GLaDOS's todo list, weather, receiver, shows, computers and consoles: a small HTTP service in front of Home Assistant.
+"""GLaDOS's todo list, weather, receiver, shows, computers, consoles and server overview: a small HTTP service in front of Home Assistant.
 
 Open WebUI reads /openapi.json and offers the actions to her as tools; the
 Discord bot calls the same ones. Every category is a list in Home Assistant, so
 its app, dashboards and voice assistant show the same tasks. The forecast and the
 receiver, computers and consoles go through the scripts in homeassistant/packages/
-that the voice assistant uses too.
+that the voice assistant uses too. How the servers are doing comes from Grafana, see overview.py.
 
-Needs TODO_TOKEN, HA_URL and HA_TOKEN. Python 3.11+, standard library only.
+Needs TODO_TOKEN, HA_URL and HA_TOKEN, and GRAFANA_URL and GRAFANA_TOKEN for the overview. Python 3.11+, standard library only.
   server.py                   run the service
   server.py import TODO.md    copy the open tasks of a markdown list into Home Assistant
 """
@@ -25,6 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import watch
+from overview import Servers
 
 DONE = "Done"
 MAX_TEXT = 200
@@ -140,9 +141,9 @@ class HomeAssistant:
 
 
 class TodoList:
-    def __init__(self, home, default_category="Home", cinema=None):
-        self.home, self.default_category = home, default_category
-        self.cinema = cinema or watch.Cinema(home, None)
+    def __init__(self, home, default_category="Home", servers=None):
+        self.home, self.default_category, self.servers = home, default_category, servers
+        self.cinema = watch.Cinema(home, None)
         self.lock = threading.Lock()
 
     @staticmethod
@@ -248,6 +249,12 @@ class TodoList:
             return self.cinema.watch(show, season, episode)
         except watch.Unclear as e:
             raise Problem(str(e)) from e
+
+    def check_servers(self):
+        if not self.servers:
+            raise Problem("The server overview is not set up yet: todo/.env needs a GRAFANA_TOKEN. The state of the servers is unknown.")
+        return self.servers.overview()
+
     def device_power(self, device, power):
         return self.home.script("glados_device_power", timeout=60, device=tidy(device, "device"), power=tidy(power, "power"))
 
@@ -334,6 +341,8 @@ ACTIONS = {
                    {"show": {"type": "string", "description": "The title in the user's own words, e.g. Breaking Bad, or the movie Alien if they said movie. Leave out if they named none"},
                     "season": {"type": "integer", "description": "Only if they named one"},
                     "episode": {"type": "integer", "description": "Only if they named one"}}, []),
+    "check_servers": ("check_servers", 'Read how the user\'s servers and services are doing, from Grafana: alerts, what is down, disks and'
+                      ' memory, for "how are my servers?", "is anything down?", "give me the Grafana overview" or "is a disk full?".', {}, []),
     "device_power": ("device_power", 'Turn a computer or a game console on or off, for "turn on my computer", "shut down the desktop" or'
                      ' "turn off the PS4". Not for lights, TVs or the receiver.',
                      {"device": {"type": "string", "description": "The computer or console in the user's own words, e.g. desktop or PS4"},
@@ -351,6 +360,7 @@ FAILED = {
     "control_home": "Home Assistant did not answer properly. It is unknown whether anything changed.",
     "list_inputs": "Home Assistant did not answer properly. The receiver's inputs are unknown.",
     "switch_receiver": "Home Assistant did not answer properly. The receiver may not have switched.",
+    "check_servers": "Grafana did not answer properly. The state of the servers is unknown.",
     "receiver_power": "Home Assistant did not answer properly. The receiver may not have changed.",
     "watch_show": "Home Assistant did not answer properly. The show may not have started.",
     "device_power": "Home Assistant did not answer properly. It is unknown whether anything was turned on or off.",
@@ -372,7 +382,7 @@ def openapi():
         }}
     return {
         "openapi": "3.1.0",
-        "info": {"title": "GLaDOS todo list", "description": "The user's todo list, and the weather, the receiver, computers and consoles at home", "version": "1.0.0"},
+        "info": {"title": "GLaDOS todo list", "description": "The user's todo list, and the weather, the receiver, computers and consoles at home, and how the servers are doing", "version": "1.0.0"},
         "paths": paths,
     }
 
@@ -441,8 +451,11 @@ if __name__ == "__main__":
     missing = [n for n in ("TODO_TOKEN", "HA_URL", "HA_TOKEN") if not os.environ.get(n)]
     if missing:
         sys.exit(f"Set {' and '.join(missing)}.")
+    servers = None
+    if os.environ.get("GRAFANA_URL") and os.environ.get("GRAFANA_TOKEN"):
+        servers = Servers(os.environ["GRAFANA_URL"], os.environ["GRAFANA_TOKEN"], os.environ.get("IGNORE_SERVICES", "").split(","))
     todo_list = TodoList(HomeAssistant(os.environ["HA_URL"], os.environ["HA_TOKEN"]),
-                         os.environ.get("TODO_DEFAULT_CATEGORY") or "Home")
+                         os.environ.get("TODO_DEFAULT_CATEGORY") or "Home", servers)
     key = os.environ.get("JELLYFIN_KEY")
     todo_list.cinema = watch.Cinema(
         todo_list.home, watch.Jellyfin(os.environ.get("JELLYFIN_URL") or "http://192.168.1.140:8096", key) if key else None,
