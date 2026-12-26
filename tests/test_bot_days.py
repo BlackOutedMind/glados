@@ -49,6 +49,12 @@ class Days(unittest.TestCase):
     def test_old_vote_names(self):
         self.assertEqual([days.weekday(t) for t in ("Segunda-feira", "Terça-feira", "Sábado", "x")], [0, 1, 5, None])
 
+    def test_language(self):
+        for text in ("oi glados, tudo bem?", "que horas são?", "valeu", "quem vai sábado?", "toca Garota de Ipanema"):
+            self.assertTrue(days.is_portuguese(text), text)
+        for text in ("hey glados", "nice", "lol ok", "no", "play Águas de Março", "who is coming on sábado?", ""):
+            self.assertFalse(days.is_portuguese(text), text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -139,10 +139,11 @@ class Brain:
                                     {"role": "user", "content": facts}])
         return tidy(message.get("content") or "")
 
-    async def reply(self, context, history, said, tools, run, names=()):
+    async def reply(self, context, history, said, tools, run, names=(), language="English"):
         """Her answer to `said`. run(name, arguments) does an action and returns what happened, as text."""
         messages = [{"role": "system", "content": f"{self.prompt}\n\n{context}"}, *history,
-                    {"role": "user", "content": said}]
+                    # Beside the message, because after a talk in Portuguese she overlooks it anywhere else.
+                    {"role": "user", "content": f"{said}\n(Answer in {language}.)"}]
         allowed = [t["function"]["name"] for t in tools]
         done, content = [], ""
         for _ in range(MAX_ROUNDS):

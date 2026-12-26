@@ -76,7 +76,7 @@ Chat and Discord use the same scripts through `todo/`. With more than one receiv
 
 Needs `music/` running.
 
-1. Copy `packages/glados.yaml` to a `packages` folder beside `configuration.yaml`.
+1. Copy `packages/glados.yaml` to a `packages` folder beside `configuration.yaml`, and `custom_sentences/en/glados_music.yaml` to `custom_sentences/en/` there.
 2. In `configuration.yaml`:
 
    ```yaml
@@ -91,6 +91,8 @@ Needs `music/` running.
    ```
 
 4. Check the configuration under Developer tools, and restart Home Assistant.
-5. Under Settings > Voice assistants > Expose, expose the scripts **Play music** and **Stop music**. She can't use them before that.
+5. Under Settings > Voice assistants > Expose, expose the scripts **Play music**, **Stop music**, **What is playing** and **Receiver volume**. She can't use them before that.
+
+Short sentences such as "stop the music", "what's playing?" and "set the volume to 30" are in `custom_sentences/` and skip the model, so they answer at once. They also replace Home Assistant's own commands for them, which know no limit for the volume and pause each of the receiver's players separately. This needs "Prefer handling commands locally" in the voice assistant's settings; without it, she uses the scripts herself.
 
 The scripts return what happened, so automations can use them too.

@@ -21,6 +21,7 @@ RATE = 16000        # what speech-to-text gets, mono
 FRAME_MS = 20
 SPEAKING, CLIENT_DISCONNECT = 5, 13   # voice websocket opcodes
 OPUS_PAYLOAD = 120
+SHORTEST_PAUSE = 0.1   # seconds. Less is only the network
 
 
 class PacketReader:
@@ -133,23 +134,28 @@ class Utterances:
 
     def __init__(self, silence=0.9, shortest=0.5, longest=20.0, threshold=0):
         self.silence, self.shortest, self.longest, self.threshold = silence, shortest, longest, threshold
-        self.talking = {}   # user: [pcm, when they last made a sound]
+        self.talking = {}   # user: [pcm, when they last made a sound, when the last frame came]
 
     def add(self, user, pcm, now):
         loud = audioop.rms(pcm, 2) >= self.threshold
         entry = self.talking.get(user)
         if entry is None:
             if loud:
-                self.talking[user] = [bytearray(pcm), now]
+                self.talking[user] = [bytearray(pcm), now, now]
             return
+        # Without the pauses the words run into each other, and "Hey GLaDOS, turn on" is heard as "Glato, stern on".
+        pause = now - entry[2] - FRAME_MS / 1000
+        if pause > SHORTEST_PAUSE:
+            entry[0] += bytes(2 * int(pause * RATE))
         entry[0] += pcm
+        entry[2] = now
         if loud:
             entry[1] = now
 
     def finished(self, now):
         """[(user, pcm)] for everyone who stopped talking, or talked for as long as we listen."""
         done = []
-        for user, (pcm, last) in list(self.talking.items()):
+        for user, (pcm, last, _) in list(self.talking.items()):
             seconds = len(pcm) / 2 / RATE
             if now - last >= self.silence or seconds >= self.longest:
                 del self.talking[user]

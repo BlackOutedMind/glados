@@ -17,6 +17,7 @@ services:
       STT_DEVICE: ${STT_DEVICE:-cpu}
       WHISPER_MODEL: ${WHISPER_MODEL:-small}
       WHISPER_LANGUAGE: ${WHISPER_LANGUAGE:-en}
+      WHISPER_PROMPT: ${WHISPER_PROMPT:-Hey GLaDOS, are you there?}
       IDLE_UNLOAD_SECONDS: ${IDLE_UNLOAD_SECONDS:-0}
       # Written by hosts/desktop/ai-node-busy.sh. On the P4 it never exists, so she is never busy there.
       BUSY_FILE: /run/ai-node/busy
