@@ -30,6 +30,9 @@ HEADING = re.compile(r"^##\s+(.+?)\s*#*\s*$")
 ITEM = re.compile(r"^[-*+] \[([ xX])\]\s+(.*?)\s*$")
 
 
+COMPUTER = re.compile(r"\b(computers?|pc|desktop|workstation|ps ?[345]|play ?station)\b", re.I)
+
+
 class Problem(Exception):
     """Something the user has to clear up. Its text goes back to the model."""
 
@@ -95,6 +98,26 @@ class HomeAssistant:
             return answer["service_response"]["message"]
         except (KeyError, TypeError) as e:
             raise OSError(f"The {name} script returned no message") from e
+
+    def agent(self):
+        """The voice assistant's conversation agent: hers, or the only one besides Home Assistant's own."""
+        if named := os.environ.get("HA_AGENT"):
+            return named
+        found = {s["entity_id"]: f"{s['entity_id']} {s['attributes'].get('friendly_name')}".casefold() for s in self.call("/api/states")
+                 if s["entity_id"].startswith("conversation.") and s["entity_id"] != "conversation.home_assistant"}
+        hers = [entity for entity, names in found.items() if "glados" in names] or list(found)
+        if len(hers) != 1:
+            raise Problem("Nothing was changed. It isn't clear which assistant in Home Assistant is hers: set HA_AGENT in todo/.env.")
+        return hers[0]
+
+    def converse(self, words, conversation):
+        """Say something to her voice assistant, which can use whatever is exposed to Assist. Returns its answer."""
+        answer = self.call("/api/conversation/process", {"text": words, "language": "en", "agent_id": self.agent(),
+                                                         "conversation_id": conversation}, timeout=100)
+        try:
+            return answer["response"]["speech"]["plain"]["speech"]
+        except (KeyError, TypeError) as e:
+            raise OSError("The voice assistant gave no answer") from e
 
     def create_list(self, name):
         """A new Local To-do list. Returns its entity id."""
@@ -223,6 +246,12 @@ class TodoList:
     def device_status(self):
         return self.home.script("glados_device_status", timeout=30)
 
+    def control_home(self, request, conversation=None):
+        # device_power asks a person before it shuts a computer down. Between two of her, one could answer the other.
+        if COMPUTER.search(request or "") and not re.search(r"\b(lamps?|lights?)\b", request, re.I):
+            raise Problem("Nothing was changed. Computers and consoles go through device_power and device_status.")
+        return self.home.converse(tidy(request, "request"), conversation or "glados-discord")
+
 
 def read_markdown(text):
     """[(category, task, notes)] for the open tasks of a markdown list: ## headings and - [ ] items."""
@@ -300,9 +329,13 @@ ACTIONS = {
                       ' running?". Changes nothing.', {}, []),
 }
 
+# Only for the Discord bot, so not in openapi(): Open WebUI has no need to ask her to ask herself.
+BOT_ACTIONS = {"control_home": ("control_home", "", {"request": {}, "conversation": {}}, ["request"])}
+
 # What she hears when Home Assistant fails, where it isn't about the lists.
 FAILED = {
     "weather": "Home Assistant did not give a forecast. The weather is unknown.",
+    "control_home": "Home Assistant did not answer properly. It is unknown whether anything changed.",
     "list_inputs": "Home Assistant did not answer properly. The receiver's inputs are unknown.",
     "switch_receiver": "Home Assistant did not answer properly. The receiver may not have switched.",
     "receiver_power": "Home Assistant did not answer properly. The receiver may not have changed.",
@@ -361,7 +394,7 @@ def make_server(todos, token, address):
         def do_POST(self):
             if not self.allowed():
                 return
-            action = ACTIONS.get(self.path.lstrip("/"))
+            action = {**ACTIONS, **BOT_ACTIONS}.get(self.path.lstrip("/"))
             if not action:
                 return self.reply(404, {"error": "Not found."})
             method, _, properties, _ = action
