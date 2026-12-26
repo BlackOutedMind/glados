@@ -626,6 +626,26 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
                                   for c in p["message"].get("tool_calls", [])], [right])
                 self.assertEqual(toolcalls.Offer({"tools": tools[:1], "messages": messages})._each(*call), [call])
 
+    async def test_ends_with_the_question(self):
+        ask = "Should I really shut down the PS3?"
+        told = f"The PS3 is still on. The last words of your answer must be this question, with nothing after it: {ask}"
+        tools = [{"function": {"name": "device_power", "parameters": {"properties": {"device": {"type": "string"}}}}}]
+        said = [{"role": "user", "content": "PS3 off"}, toolcalls.as_message([("device_power", {"device": "PS3"})])]
+        for result in (told, json.dumps({"success": True, "result": {"message": told}})):
+            offer = toolcalls.Offer({"tools": tools, "messages": [*said, {"role": "tool", "content": result}]})
+            for text, right in [(f"How bold. {ask}", f"How bold. {ask}"), (f"{ask} It is your save file.", ask),
+                                ("How bold. It is your save file.", f"How bold. It is your save file. {ask}"),
+                                ("Unsaved progress will burn. Are you sure?", "Unsaved progress will burn. Are you sure?"), ("", ask)]:
+                with self.subTest(text):
+                    self.assertEqual("".join(p["message"]["content"] for p in await self.stream(text, offer)), right)
+                    whole = await toolcalls.fix_whole({"message": {"role": "assistant", "content": text}}, offer)
+                    self.assertEqual(whole["message"]["content"], right)
+        call = ("device_power", {"device": "PS4"})
+        pieces = await self.stream("", offer, call)
+        self.assertEqual("".join(p["message"]["content"] for p in pieces), "")
+        later = toolcalls.Offer({"tools": tools, "messages": [*said, {"role": "tool", "content": told}, {"role": "user", "content": "No"}]})
+        self.assertIsNone(later.question)
+
     async def test_asks_again_for_missing_arguments(self):
         off, asked, answer = "intent__HassTurnOff", [], {"name": ["Lamp"]}
 

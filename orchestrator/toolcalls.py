@@ -31,6 +31,7 @@ AREAS = re.compile(r"^\s*areas: (.+)$", re.M)
 ABOUT_LIGHTS = re.compile(r"\b(?:lights?|lamps?|dark|dim|bright\w*|warm\w*|cool\w*|co[sz]y|white)\b", re.I)
 # "Good night", and leaving the house, are about all of it too.
 WHOLE_HOUSE = re.compile(r"\b(?:all|every\w*|whole|entire|house|home|(?:good ?)?night|bed|sleep\w*|leav\w+|going out|bye|goodbye)\b", re.I)
+QUESTION = re.compile(r"must be this question[^:]{0,40}: ([^?\n]{1,300}\?)")
 NOT_DONE = "I named a tool and did not use it, so nothing has changed. Ask me again."
 
 
@@ -188,6 +189,10 @@ class Offer:
                 self.made.append((function.get("name"), function.get("arguments") or {}))
         self.room = self._room(body, asked)
         self.made_names = {name for name, _ in self.made}
+        # A script that needs an answer gives her the question to end with. Phones only listen on after a question mark.
+        last = (body.get("messages") or [{}])[-1]
+        questions = QUESTION.findall(str(last.get("content") or "")) if last.get("role") == "tool" else []
+        self.question = questions[-1].strip() if questions else None
         watch = next((n for n in self.names if n.endswith("watch_show")), None)
         self.watch = watch if watch not in self.made_names and WATCH.match(asked) else None
         play = next((n for n in self.names if n.endswith("play_music")), None)
@@ -367,8 +372,43 @@ def as_message(calls, text=""):
     return message
 
 
+class Ending:
+    """Makes an answer end with the question a script told her to ask. She likes to add a remark, and then nobody can reply."""
+
+    def __init__(self, question):
+        self.question, self.text, self.asked = question, "", False
+
+    def add(self, content):
+        """The part of the next piece to pass on: nothing after the question."""
+        if self.asked:
+            return ""
+        before, self.text = len(self.text), self.text + content
+        start = self.text.lower().find(self.question.lower())
+        if start < 0:
+            return content
+        self.asked = True
+        return self.text[before:max(before, start + len(self.question))]
+
+    def rest(self):
+        """What is still missing at the end."""
+        if self.asked or self.text.rstrip().endswith("?"):
+            return ""
+        self.asked = True
+        return (" " if self.text.strip() else "") + self.question
+
+
 async def fix_whole(answer, offer):
     """The same for an answer that came in one piece."""
+    answer = await _fix_whole(answer, offer)
+    message = answer.get("message") or {}
+    if not offer.question or message.get("tool_calls") or not message:
+        return answer
+    ending = Ending(offer.question)
+    shown = ending.add(message.get("content") or "")
+    return {**answer, "message": {**message, "content": shown + ending.rest()}}
+
+
+async def _fix_whole(answer, offer):
     answer = offer.repair(answer)
     message = answer.get("message") or {}
     content = message.get("content") or ""
@@ -384,6 +424,24 @@ def _line(piece, **message):
 
 async def fix_stream(lines, offer):
     """Pass an answer on piece by piece, holding back only what may be a written call."""
+    ending, called = Ending(offer.question) if offer.question else None, False
+    async for line in _fix_stream(lines, offer):
+        if not ending:
+            yield line
+            continue
+        piece = json.loads(line)
+        message = piece.get("message") or {}
+        called = called or bool(message.get("tool_calls"))
+        if called or piece.get("error"):
+            yield line
+            continue
+        shown = ending.add(message.get("content") or "")
+        if piece.get("done"):
+            shown += ending.rest()
+        yield _line(piece, content=shown)
+
+
+async def _fix_stream(lines, offer):
     held, text, deciding = [], "", True
     async for line in lines:
         if not line.strip():
