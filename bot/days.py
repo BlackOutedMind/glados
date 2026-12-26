@@ -1,4 +1,4 @@
-"""Days and times as people write them, in Portuguese and English. Standard library only."""
+"""Languages, and days and times as people write them, in Portuguese and English. Standard library only."""
 
 import datetime
 import re
@@ -27,6 +27,19 @@ _EVENING = re.compile(r"\b(da noite|a noite|da tarde|de tarde|in the (evening|af
 def plain(text):
     """Lower case without accents."""
     return "".join(c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c))
+
+
+_PORTUGUESE = set("""a ao as com como conta cria da de do e ela ele em essa esse esta estou eu faz foi hoje horas isso ja mais marca me mas
+    meu minha muito na nao no nos o oi ola onde os ou para pode por pra qual quando que quem sao se sem seu sim so sua ta tem to toca
+    tudo um uma vai vamos vc voce voces amanha beleza bom boa bem dia noite tarde obrigado obrigada valeu cala boca kkk kkkk""".split())
+_ENGLISH_WORDS = set("""a about am an and are as at be can could did do does for from good have he hello hey hi how i in is it me my no not
+    of off ok on or play please set she so stop tell that the this to turn was we what when where who why will with you your""".split())
+
+
+def is_portuguese(text):
+    """Whether a message is written in Portuguese, going by its small words. When in doubt it isn't."""
+    words = re.findall(r"[a-z]+", plain(text))
+    return sum(w in _PORTUGUESE for w in words) > sum(w in _ENGLISH_WORDS for w in words)
 
 
 def weekday(text):

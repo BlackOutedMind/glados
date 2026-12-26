@@ -287,7 +287,7 @@ class CallTest(unittest.IsolatedAsyncioTestCase):
         await self.call.join(self.client.channel)
 
     async def speak(self):
-        self.call.utterances.talking[7] = [bytearray(32000), 0]   # a second of sound, long finished
+        self.call.utterances.talking[7] = [bytearray(32000), 0, 0]   # a second of sound, long finished
         await asyncio.sleep(0.25)
 
     async def test_answers_only_to_her_name(self):
@@ -296,7 +296,33 @@ class CallTest(unittest.IsolatedAsyncioTestCase):
         await self.speak()
         self.says = "Que horas são?"
         await self.speak()
-        self.assertEqual([text for _, text in self.answered], ["GLaDOS, que horas são?", "Gelados, toca uma música"])
+        self.assertEqual([text for _, text in self.answered], ["GLaDOS, que horas são?", "GLaDOS, toca uma música"])
+        await self.call.leave()
+
+    async def test_waits_for_what_comes_after_her_name(self):
+        with mock.patch.object(call, "WAIT_FOR_REQUEST", 0.5):
+            self.says = "Thank you, Gladys."   # what "Hey GLaDOS" became once
+            await self.speak()
+            self.assertEqual(self.answered, [])
+            self.says = "Turn on the couch light."
+            await self.speak()
+            self.assertEqual(self.answered, [("Ana", "Thank you, GLaDOS. Turn on the couch light.")])
+            # Nothing follows, so she answers to her name.
+            self.says = "Hey GLaDOS."
+            await self.speak()
+            await asyncio.sleep(0.6)
+            self.assertEqual(self.answered[1:], [("Ana", "Hey GLaDOS.")])
+            # They pause in the middle, and go on before she has worked out the first half.
+            self.says = "GLaDOS, turn on the couch light."
+            ana, now = self.guild.get_member(7), time.monotonic()
+            self.call.utterances.talking[7] = [bytearray(32000), now, now]
+            self.call.request = call.Request(ana, now)
+            self.call.request.pieces.append(self.says)
+            await asyncio.sleep(0.25)
+            self.assertEqual(len(self.answered), 2)
+            self.says = "And make it warm."
+            await self.speak()
+            self.assertEqual(self.answered[2:], [("Ana", "GLaDOS, turn on the couch light. And make it warm.")])
         await self.call.leave()
 
     async def test_leaves_when_alone(self):

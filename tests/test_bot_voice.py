@@ -102,6 +102,10 @@ class Hearing(unittest.TestCase):
         for i in range(1001):
             u.add(3, frame, 5)
         self.assertEqual(len(u.finished(5)), 1)   # 20 s without a pause
+        u.add(4, frame, 6)
+        u.add(4, frame, 6.52)
+        u.add(4, frame, 6.6)      # late, but no pause
+        self.assertAlmostEqual(len(u.talking[4][0]) / 2 / hearing.RATE, 0.56, 2)   # Discord leaves pauses out
 
 
 class Tone(mixer.discord.AudioSource):
