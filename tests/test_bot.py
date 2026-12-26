@@ -613,5 +613,45 @@ class Pieces(unittest.TestCase):
                          "Minecraft server is offline. (reason: crash)")
 
 
+class OnlineOrAway(unittest.IsolatedAsyncioTestCase):
+    async def test_follows_the_model(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        her, sent, answers = bot.Glados(bot.Settings({"DATA_DIR": folder.name})), [], []
+
+        async def status():
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        async def change(status):
+            if broken:
+                raise OSError("no connection")
+            sent.append(str(status))
+
+        her.orchestrator_status, her.change_presence, her.is_ready = status, change, lambda: True
+        her.profile_checked, her._connection.user, broken = True, "GLaDOS", False
+
+        async def check(*new):
+            answers.extend(new)
+            for _ in new:
+                await her.show_status.coro(her)
+            found = sent[:]
+            sent.clear()
+            return found
+
+        on, off = {"llm_loaded": True}, {"llm_loaded": False}
+        self.assertEqual(await check(on, on, off, off, on), ["online", "idle", "online"])   # only changes are sent
+        self.assertEqual(await check(bot.aiohttp.ClientError(), TimeoutError()), ["idle"])
+        self.assertEqual(await check({}), ["online"])   # an older orchestrator
+        await her.on_ready()                            # signed in again: Discord forgot it
+        self.assertEqual(await check(on), ["online"])
+        broken = True
+        self.assertEqual(await check(off), [])
+        broken = False
+        self.assertEqual(await check(off), ["idle"])    # tried again
+
+
 if __name__ == "__main__":
     unittest.main()

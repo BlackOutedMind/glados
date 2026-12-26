@@ -25,11 +25,13 @@ python3 benchmark.py http://localhost:11434
 ## What it does
 
 - **Chat** goes to the first free machine in `LLM_NODES`. If one is busy, off or doesn't answer, the next one gets it.
-- **Speech** goes to the first machine in `VOICE_NODES` whose voice is running. If that one says nothing for 30 seconds, the next one gets the text, and the slow one comes last for 10 minutes. With none, callers get status 503 with `X-Voice-Offline: 1`.
+- **Speech** is made sentence by sentence, so Home Assistant starts playing a long answer while she is still thinking of the rest. Each sentence goes to the first machine in `VOICE_NODES` whose voice answers. If that takes longer than 3 seconds plus 1 for every 20 letters, the next machine gets the sentence too and the first to finish is used. The slow one then comes last for a minute. A machine that stops halfway is replaced for the rest. With none, callers get status 503 with `X-Voice-Offline: 1`, and Home Assistant gets an error. Never silence: Home Assistant keeps every sound and would play the silence again for the same sentence.
+- **The log** (`docker compose logs orchestrator`) shows how long each step took: hearing, reading the question, writing the answer, and each spoken sentence. These lines have numbers only, not what was said.
 - **Models:** `glados` adds her personality to the shared model. Names in `EXACT_MODELS` are used as they are. Any other name gets the shared model, so one caller can't push another's model out of GPU memory. The header `X-AI-Exact-Model: 1` overrides that.
 - **A new `LLM_MODEL`** is downloaded by each machine while the old one keeps answering.
 - **Written-out tool calls:** Gemma sometimes writes `add_todo{item: "milk"}` as text and then claims it's done. On `/api/chat` this is turned into a real tool call. If the call was already made, only the text is removed, so nothing runs twice.
 - **Memory:** a caller's `keep_alive` is ignored. `OLLAMA_KEEP_ALIVE` in `node/.env` decides how long a model stays loaded.
+- **Loaded or not:** `llm_loaded` in `/orchestrator/status` says whether the machine that gets the next chat has the shared model in GPU memory. The Discord bot shows it as online or away.
 - **Usual hours:** it learns when you use her and loads the shared model 10 minutes before, on the first machine of `LLM_NODES`, then keeps it loaded until the hour is over. It needs a week first. An hour is usual if you used her then on half of the last four same weekdays (at least twice) or on half of the last 14 days. It never does this while the machine is busy or has another model loaded. Only dates and hours are kept, in `data/habits.json`. `/orchestrator/status` shows them under `preload`. Delete the file to start over.
 - **Changing models** (pull, delete, create) is refused from the network. Do it on the machine: `docker compose exec ollama ollama pull <model>` in `node/`.
 

@@ -169,6 +169,7 @@ class Glados(commands.Bot):
         self.wake = wake_pattern(settings.wake_words)
         self.minecraft = self.alerts = None
         self.profile_checked = False
+        self.shown = None   # the status Discord shows for her
 
     async def setup_hook(self):
         s = self.settings
@@ -179,6 +180,7 @@ class Glados(commands.Bot):
         self.add_view(polls.PollView(self.polls))
         await self.add_cog(Commands(self))
         self.tick.start()
+        self.show_status.start()
         if s.reactor_url:
             self.minecraft = Minecraft(self, s.reactor_url, s.reactor_token, s.minecraft_batch)
             self.following = asyncio.create_task(self.minecraft.follow())
@@ -196,6 +198,7 @@ class Glados(commands.Bot):
 
     async def on_ready(self):
         log.info("Signed in as %s in %d servers", self.user, len(self.guilds))
+        self.shown = None   # signing in again resets it
         if not self.profile_checked:
             self.profile_checked = True
             await self.update_profile()
@@ -267,6 +270,33 @@ class Glados(commands.Bot):
 
     @tick.before_loop
     async def before_tick(self):
+        await self.wait_until_ready()
+
+    async def orchestrator_status(self):
+        async with self.http_session.get(self.settings.orchestrator.rstrip("/") + "/orchestrator/status",
+                                         timeout=aiohttp.ClientTimeout(total=5)) as r:
+            r.raise_for_status()
+            return await r.json()
+
+    @tasks.loop(seconds=5)
+    async def show_status(self):
+        """Online while her model is loaded, away while it isn't or can't be reached."""
+        try:
+            # An orchestrator from before this was added doesn't say.
+            loaded = (await self.orchestrator_status()).get("llm_loaded", True)
+        except (aiohttp.ClientError, TimeoutError, ValueError):
+            loaded = False
+        wanted = discord.Status.online if loaded else discord.Status.idle
+        if wanted != self.shown and self.is_ready():
+            self.shown = wanted
+            try:
+                await self.change_presence(status=wanted)
+            except (discord.DiscordException, aiohttp.ClientError, OSError) as e:
+                self.shown = None
+                log.warning("Could not change her status: %s", e)
+
+    @show_status.before_loop
+    async def before_show_status(self):
         await self.wait_until_ready()
 
     # Actions. Each checks what the person who asked may do, and raises Problem if it can't be done.
@@ -1050,11 +1080,9 @@ class Commands(commands.Cog):
 
     @commands.command()
     async def status(self, ctx):
-        lines, s = [], self.bot.settings
+        lines = []
         try:
-            async with self.bot.http_session.get(s.orchestrator.rstrip("/") + "/orchestrator/status",
-                                                 timeout=aiohttp.ClientTimeout(total=5)) as r:
-                status = await r.json()
+            status = await self.bot.orchestrator_status()
             nodes = status["nodes"]
             lines.append("Chat: " + (f"on {status['route_to']}, {nodes[status['route_to']]['model']}" if status["route_to"]
                                      else "no machine is free"))
