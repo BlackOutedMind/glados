@@ -24,7 +24,7 @@ from discord.ext import commands, tasks
 import brat
 import days
 import polls
-from brain import BRAT_STYLES, CITY_WEATHER_TOOL, MEME_TOOL, MINECRAFT_TOOL, TODO_TOOLS, TOOLS, Brain, Unreachable
+from brain import BRAT_STYLES, CITY_WEATHER_TOOL, HOME_TOOLS, MEME_TOOL, MINECRAFT_TOOL, TODO_TOOLS, TOOLS, Brain, Unreachable
 from call import Call, Speech, VoiceOffline, wake_pattern
 from memes import MemeError, Memes, is_youtube, parse
 from minecraft import Minecraft
@@ -36,6 +36,7 @@ ON, OFF = {"on", "liga", "ligar", "sim", "yes"}, {"off", "desliga", "desligar", 
 ANYTHING = {"something", "anything", "music", "some music", "a song", "algo", "alguma coisa", "qualquer coisa", "musica",
             "uma musica", "qualquer musica"}
 TODO_NAMES = {t["function"]["name"] for t in TODO_TOOLS}
+HOME_MUSIC = {"play_music": "play", "stop_music": "stop", "now_playing": "playing", "set_volume": "volume"}   # tool: path in music/
 REPLYING = "\n(They are replying to "    # in front of the message that someone replies to
 MAX_FILE = 25 * 1024 * 1024
 
@@ -369,16 +370,30 @@ class Glados(commands.Bot):
         """One action of the todo service. Returns its sentence."""
         async with self.http_session.post(f"{self.settings.todo_url}/{action}", json=arguments,
                                           headers={"Authorization": f"Bearer {self.settings.todo_token}"},
-                                          timeout=aiohttp.ClientTimeout(total=90)) as r:
+                                          timeout=aiohttp.ClientTimeout(total=120)) as r:
             answer = await r.json(content_type=None)
             if r.status != 200:
                 raise Problem(answer.get("error") or f"The todo service answered {r.status}.")
             return answer["result"]
 
+    async def music_at_home(self, path, arguments):
+        """The same for the music service, on the receiver at home."""
+        s = self.settings
+        try:
+            async with self.http_session.post(f"{s.music_url}/{path}", json={**arguments, "source": "discord_dm"},
+                                              headers={"Authorization": f"Bearer {s.music_token}"} if s.music_token else {},
+                                              timeout=aiohttp.ClientTimeout(total=120)) as r:
+                return (await r.json(content_type=None))["message"]
+        except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError) as e:
+            log.warning("Music service: %s", e or type(e).__name__)
+            raise Problem("the music service doesn't answer.") from e
+
     def tools_for(self, guild, member):
         todos = TODO_TOOLS if self.may_use_todos(member) else [CITY_WEATHER_TOOL] if self.settings.todo_url and self.settings.todo_token else []
         if guild is None:
-            return [t for t in TOOLS if t["function"]["name"] == "make_brat"] + todos
+            home = HOME_TOOLS if self.may_use_todos(member) else []
+            return [t for t in TOOLS if t["function"]["name"] == "make_brat"] + todos + [
+                t for t in home if self.settings.music_url or t["function"]["name"] not in HOME_MUSIC]
         found = [*TOOLS, *todos]
         if self.memes(guild).items:
             found.append(MEME_TOOL)
@@ -403,6 +418,14 @@ class Glados(commands.Bot):
         guild = getattr(member, "guild", None)
         get = arguments.get
         try:
+            if guild is None and (name in HOME_MUSIC or name == "control_home"):
+                if not self.may_use_todos(member):
+                    return "Failed: this isn't theirs to ask."
+                if name == "control_home":
+                    return await self.todo(name, {"request": str(get("request") or said), "conversation": f"discord-{member.id}"})
+                if days.plain(str(get("query") or "")) in ANYTHING:
+                    arguments = {**arguments, "query": ""}
+                return await self.music_at_home(HOME_MUSIC[name], arguments)
             if name == "make_brat":
                 style = str(get("style") or "green").lower()
                 await channel.send(file=self.brat_file(str(get("text") or ""), style if style in BRAT_STYLES else "green"))
