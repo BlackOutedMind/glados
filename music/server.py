@@ -22,19 +22,28 @@ import yt_dlp
 from aiohttp import web
 
 from library import Library, label
+import wishes
 from players import Home, HomeAssistant, PlayerError, Spotify
 
 log = logging.getLogger("glados-music")
 
 RADIO = re.compile(r"\bsirius|^(?:the |a |o )?r[aá]dio$", re.IGNORECASE)   # not every song with "radio" in its name
-HERE = re.compile(r"theat(?:er|re)|receiver|home|living room|^(?:tv|here)$", re.IGNORECASE)   # ways to say the usual place
 TOOLS = {
     "play_music": ("Play music at home, on the home theater. For \"play Still Alive\", \"put on some jazz\", \"play Sirius XM\""
                    " or just \"play some music\".",
                    {"query": {"type": "string", "description": "The song, artist or station in their words. Leave out if they"
                                                                " named none"},
-                    "device": {"type": "string", "description": "Only if they named another Spotify speaker or computer"}}),
+                    "volume": {"type": "integer", "description": "Only if they named one, as in \"play it at 30\""},
+                    "device": {"type": "string", "description": "Only if they named another computer or phone. Leave out for"
+                                                                " Spotify, the AVR, the receiver or the home theater"}}),
     "stop_music": ("Stop the music at home. For \"stop the music\" or \"turn that off\".", {}),
+    "now_playing": ("Read what is playing at home right now, and the input of the receiver. For \"what's playing?\", \"what song is"
+                    " this?\" or \"who sings this?\".", {}),
+    "set_volume": ("Change the volume of the receiver (the AVR, the home theater). For \"set the volume to 30\", \"louder\", \"turn it"
+                   " down\" or \"mute it\". Without a number or a change it reads the volume.",
+                   {"level": {"type": "integer", "description": "The number they said, such as 30"},
+                    "change": {"type": "string", "enum": ["up", "down", "mute", "unmute"],
+                               "description": "For louder, quieter, mute and unmute. Leave out when they said a number"}}),
 }
 
 
@@ -80,7 +89,8 @@ class Music:
             self.spotify, self.ha, get("SPOTIFY_AVR_DEVICE", "Home Theater"), get("AVR_ENTITY"), get("HEOS_ENTITY"),
             get("HEOS_DEFAULT_FAVORITE"), [p.strip() for p in get("PHONE_DEVICE_NAMES").split(",") if p.strip()],
             [t.strip() for t in get("PHONE_DEVICE_TYPES", "Smartphone").split(",")], get("PHONE_RESUME", "1") == "1",
-            float(get("AVR_WAKE_SECONDS", "25")))
+            float(get("AVR_WAKE_SECONDS", "25")), int(get("VOLUME_MAX", "60")), int(get("VOLUME_JUMP", "20")),
+            int(get("VOLUME_STEP", "5")))
         self.scanning = asyncio.Lock()
 
     def link(self, path):
@@ -124,23 +134,45 @@ class Music:
             source = "download"
         return {"action": "play", "title": title, "url": self.link(path), "from": source, "message": f"Playing {title}."}
 
-    async def at_home(self, query, device=""):
-        if HERE.search(device) or device.lower() == self.home.device_name.lower():
+    async def at_home(self, query, device="", volume=None):
+        """Play at home. The place, "on Spotify" and the volume may be part of their words."""
+        named = wishes.read(f"x on {device}") if device else wishes.Wish(query="x")
+        if named.query == "x" or device.lower() == self.home.device_name.lower():
             device = ""
-        if RADIO.search(query) and not device:
+        # A song can end like a place, as "TV on the Radio" nearly does: what the library has in full goes first.
+        whole = self.library.find(query) if query and not device else None
+        wish = wishes.Wish(query, named.source) if whole else wishes.read(query)
+        source, volume = wish.source or named.source, wish.volume if volume is None else volume
+        if not wish.query and self.home.just_stopped:
+            raise PlayerError("The music was only just stopped, so nothing was started again.")
+        answer = await self.start(wish.query, source, device, whole)
+        if volume is not None and not device:
+            try:
+                answer["message"] += " " + await self.home.volume(volume)
+            except PlayerError as e:
+                answer["message"] += f" {e}"
+        return answer
+
+    async def start(self, query, source, device, track):
+        if RADIO.search(query) and not device and source != "spotify":
             name = await self.home.radio(query)
             return {"action": "radio", "title": name, "message": f"Playing {name} on the receiver."}
         # The library first, whoever asks. The receiver fetches the file from here.
-        track = self.library.find(query) if query and not device else None
+        if source == "spotify":
+            track = None
+        elif query and not device:
+            track = track or self.library.find(query)
         if track and self.ha.configured and self.home.heos:
-            await self.home.play_url(self.link(self.library.path(track)))
+            await self.home.play_url(self.link(self.library.path(track)), label(track))
             return {"action": "play", "title": label(track), "from": "library",
                     "message": f"Playing {label(track)} from the library on the receiver."}
         if track and not self.spotify.configured:
             raise PlayerError(f"{label(track)} is in the library, but the receiver isn't set up yet.")
+        if source == "library" and query:
+            raise PlayerError(f"{query} isn't in the library. Nothing was started. They can ask for it from Spotify.")
         if query or device:
             return await self.on_spotify(query, device)
-        return await self.something()
+        return await self.something(only_spotify=source == "spotify")
 
     async def on_spotify(self, query, device=""):
         if not self.spotify.configured:
@@ -155,7 +187,7 @@ class Music:
         await self.spotify.play(where, body)
         return {"action": "play", "title": title, "device": device, "message": f"Playing {title} on {device}."}
 
-    async def something(self):
+    async def something(self, only_spotify=False):
         """Nothing was named: carry on where Spotify was, else the radio, else liked songs."""
         problems = []
         if self.spotify.configured:
@@ -166,11 +198,12 @@ class Music:
                             "message": f"Resuming {title} on {self.home.device_name}."}
             except PlayerError as e:
                 problems.append(str(e))
-        try:
-            name = await self.home.radio()
-            return {"action": "radio", "title": name, "message": f"Playing {name} on the receiver."}
-        except PlayerError as e:
-            problems.append(str(e))
+        if not only_spotify:
+            try:
+                name = await self.home.radio()
+                return {"action": "radio", "title": name, "message": f"Playing {name} on the receiver."}
+            except PlayerError as e:
+                problems.append(str(e))
         if self.spotify.configured:
             try:
                 return await self.on_spotify("")
@@ -224,7 +257,35 @@ async def start_playing(music, body):
     log.info("Play %r for %s (%s)", query, body.get("requester") or "someone", source or "unknown")
     if source == "discord":
         return await attempt(music.for_discord(query))
-    return await attempt(music.at_home(query, str(body.get("device") or "").strip()))
+    answer = await attempt(music.at_home(query, str(body.get("device") or "").strip(), number(body.get("volume"))))
+    log.info("%s", answer["message"])
+    return answer
+
+
+def number(value):
+    """A whole number from a tool call, or None. She sometimes sends "30" or "30%"."""
+    match = re.fullmatch(r"\s*(-?\d{1,4})(?:\.\d+)?\s*(?:%|percent)?\s*", str(value if value is not None else ""))
+    return int(match[1]) if match else None
+
+
+async def change_volume(music, body):
+    level, change = number(body.get("level")), str(body.get("change") or "").strip().lower()
+    change = {"louder": "up", "quieter": "down", "softer": "down", "lower": "down", "higher": "up"}.get(change, change)
+    log.info("Volume %s %s", level, change)
+    if change not in ("", "up", "down", "mute", "unmute"):
+        return {"ok": False, "message": "Nothing was changed. The volume can go up, down, to a number, or be muted."}
+
+    async def run():
+        return {"action": "volume", "title": "", "message": await music.home.volume(level, change)}
+
+    return await attempt(run())
+
+
+async def what_plays(music):
+    async def run():
+        return {"action": "playing", "title": "", "message": await music.home.playing()}
+
+    return await attempt(run())
 
 
 async def stop_playing(music):
@@ -242,6 +303,22 @@ async def play(request):
 
 async def stop(request):
     return web.json_response(await stop_playing(request.app[MUSIC]))
+
+
+async def volume(request):
+    return web.json_response(await change_volume(request.app[MUSIC], await body_of(request)))
+
+
+async def playing(request):
+    return web.json_response(await what_plays(request.app[MUSIC]))
+
+
+async def tool_volume(request):
+    return web.json_response({"result": (await change_volume(request.app[MUSIC], await body_of(request)))["message"]})
+
+
+async def tool_playing(request):
+    return web.json_response({"result": (await what_plays(request.app[MUSIC]))["message"]})
 
 
 async def tool_play(request):
@@ -288,12 +365,16 @@ def make_app(music):
     app.cleanup_ctx.append(lifetime)
     app.router.add_post("/play", play)
     app.router.add_post("/stop", stop)
+    app.router.add_post("/volume", volume)
+    app.router.add_post("/playing", playing)
     app.router.add_post("/rescan", rescan)
     app.router.add_get("/status", status)
     app.router.add_get("/files/{key}", files)
     app.router.add_get("/openapi.json", lambda _: web.json_response(openapi()))
     app.router.add_post("/play_music", tool_play)
     app.router.add_post("/stop_music", tool_stop)
+    app.router.add_post("/set_volume", tool_volume)
+    app.router.add_post("/now_playing", tool_playing)
     return app
 
 

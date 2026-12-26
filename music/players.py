@@ -19,8 +19,15 @@ log = logging.getLogger("glados-music")
 TIMEOUT = aiohttp.ClientTimeout(total=15)
 
 
+NETWORK = {"net", "network", "heos", "heos music", "online music", "spotify", "spotify connect"}   # inputs that HEOS and Spotify play on
+
+
 class PlayerError(Exception):
     """It didn't work. The text is for the person who asked."""
+
+
+def by(title, artist):
+    return f"{title} by {artist}" if artist else title
 
 
 class Spotify:
@@ -157,12 +164,16 @@ class Home:
     """The receiver in the living room, by whichever way reaches it."""
 
     def __init__(self, spotify, ha, device, avr, heos, favorite, phones=(), phone_types=("Smartphone",),
-                 phone_resume=True, wake_seconds=25):
+                 phone_resume=True, wake_seconds=25, volume_max=60, volume_jump=20, volume_step=5):
         self.spotify, self.ha = spotify, ha
         self.device_name, self.avr, self.heos, self.favorite = device, avr, heos, favorite
         self.phones = {p.lower() for p in phones}
         self.phone_types = {t.lower() for t in phone_types}
         self.phone_resume, self.wake_seconds = phone_resume, wake_seconds
+        self.volume_max, self.volume_jump, self.volume_step = volume_max, volume_jump, volume_step
+        self.doubted = (None, 0)      # a volume she asked about, and when
+        self.stopped_at = -1e9
+        self.library_title = ""       # HEOS shows no title for our own files
 
     def is_phone(self, device):
         return device.get("name", "").lower() in self.phones or device.get("type", "").lower() in self.phone_types
@@ -180,7 +191,8 @@ class Home:
             raise PlayerError(f"Spotify can't see {self.device_name}.")
         return found
 
-    async def play_url(self, url):
+    async def play_url(self, url, title=""):
+        self.library_title = title
         await self.ha.media("play_media", self.heos, media_content_type="url", media_content_id=url)
 
     async def radio(self, query=""):
@@ -206,24 +218,121 @@ class Home:
         await self.spotify.call("PUT", "/me/player", {"device_ids": [await self.receiver()], "play": True})
         return item["name"]
 
+    async def spotify_now(self):
+        """(what Spotify says it's doing, whether that is on the receiver)."""
+        now = await self.spotify.call("GET", "/me/player") if self.spotify.configured else {}
+        return now, ((now.get("device") or {}).get("name") or "").lower() == self.device_name.lower()
+
     async def stop(self):
         """Quiet at home. A phone someone is listening to is left alone."""
+        self.stopped_at = time.monotonic()
         stopped, problems = [], []
-        if self.spotify.configured:
-            try:
-                now = await self.spotify.call("GET", "/me/player")
-                if now.get("is_playing") and not self.is_phone(now.get("device") or {}):
+        try:
+            now, here = await self.spotify_now()
+            if now.get("is_playing") and not self.is_phone(now.get("device") or {}):
+                await self.spotify.call("PUT", "/me/player/pause")
+                stopped.append("Spotify")
+                await asyncio.sleep(2)
+                now, here = await self.spotify_now()
+                if now.get("is_playing") and not self.is_phone(now.get("device") or {}):   # it carried on, or came back
                     await self.spotify.call("PUT", "/me/player/pause")
-                    stopped.append("Spotify")
-            except PlayerError as e:
-                problems.append(str(e))
-        if self.ha.configured and self.heos:
+        except PlayerError as e:
+            here = False
+            problems.append(str(e))
+        # What the receiver plays from Spotify is stopped by Spotify. A second command to the receiver could start it again.
+        if self.ha.configured and self.heos and not (stopped and here):
             try:
                 if (await self.ha.state(self.heos)).get("state") == "playing":
-                    await self.ha.media("media_stop", self.heos)
+                    try:
+                        await self.ha.media("media_stop", self.heos)
+                    except PlayerError:   # some sources can only be paused
+                        await self.ha.media("media_pause", self.heos)
                     stopped.append("the receiver")
             except PlayerError as e:
                 problems.append(str(e))
         if problems and not stopped:
             raise PlayerError(" ".join(problems))
         return stopped
+
+    @property
+    def just_stopped(self):
+        return time.monotonic() - self.stopped_at < 8
+
+    async def playing(self):
+        """What is playing at home, in a sentence or two."""
+        said, problems, avr, heos, now, here = [], [], {}, {}, {}, False
+        try:
+            now, here = await self.spotify_now()
+        except PlayerError as e:
+            problems.append(str(e))
+        if self.ha.configured:
+            for entity, into in ((self.avr, avr), (self.heos, heos)):
+                try:
+                    into.update(await self.ha.state(entity) if entity else {})
+                except PlayerError as e:
+                    problems.append(str(e))
+        shown, network = avr.get("attributes") or {}, heos.get("attributes") or {}
+        source, off = shown.get("source") or "", avr.get("state") in ("off", "standby")
+        track = now.get("item") or {}
+        song = track.get("name") and by(track["name"], ", ".join(a["name"] for a in track.get("artists") or []))
+        if off:
+            said.append("The receiver is off.")
+        elif source and source.lower() not in NETWORK:
+            title = shown.get("media_title")
+            if title and title != source:
+                said.append(f"The receiver is on {source}, playing {by(title, shown.get('media_artist'))}.")
+            else:
+                said.append(f"The receiver is on {source}. It doesn't tell what is playing there.")
+        elif now.get("is_playing") and here and song:
+            said.append(f"Playing {song} from Spotify on the receiver.")
+        elif heos.get("state") == "playing":
+            title, station = network.get("media_title") or "", network.get("media_station") or network.get("media_channel") or ""
+            ours = "/files/" in str(network.get("media_content_id")) or title.lower() in ("", "url stream")
+            if ours and self.library_title:
+                said.append(f"Playing {self.library_title} from the library on the receiver.")
+            elif title or station:
+                where = f" on {station}" if station and title and station != title else ""
+                said.append(f"Playing {by(title or station, network.get('media_artist'))}{where} on the receiver.")
+            else:
+                said.append(f"The receiver is playing something from {source or 'the network'}, but it doesn't tell what.")
+        elif avr or heos:
+            said.append("Nothing is playing on the receiver.")
+            if here and song:
+                said.append(f"Spotify is paused at {song}.")
+        if now.get("is_playing") and not here and song and not self.is_phone(now.get("device") or {}):
+            said.append(f"Spotify is playing {song} on {now['device'].get('name') or 'another device'}.")
+        if not said:
+            raise PlayerError(" ".join(problems) or "The receiver isn't set up, so I can't tell what is playing.")
+        return " ".join(said)
+
+    async def volume(self, level=None, change=""):
+        """Set the receiver's volume to a number, or turn it "up", "down", "mute" or "unmute". Loud surprises have to be said twice."""
+        if not (self.ha.configured and self.avr):
+            raise PlayerError("The receiver isn't set up, so the volume can't be changed.")
+        now = await self.ha.state(self.avr)
+        if now.get("state") in ("off", "standby", "unavailable", "unknown"):
+            raise PlayerError(f"The receiver is {'off' if now['state'] in ('off', 'standby') else 'not answering'}. The volume was not changed.")
+        if change in ("mute", "unmute"):
+            await self.ha.media("volume_mute", self.avr, is_volume_muted=change == "mute")
+            return "The receiver is muted." if change == "mute" else "The receiver is no longer muted."
+        current = (now.get("attributes") or {}).get("volume_level")
+        current = None if current is None else round(current * 100)
+        if change:
+            if current is None:
+                raise PlayerError("The receiver doesn't tell its volume. Ask for a number.")
+            step = min(abs(level or self.volume_step), 10)
+            level = max(current + (step if change == "up" else -step), 0)
+            if change == "up" and level > self.volume_max:
+                level = max(current, self.volume_max)
+        elif level is None:
+            return "The receiver doesn't tell its volume." if current is None else f"The volume is {current}."
+        elif not 0 <= level <= self.volume_max:
+            raise PlayerError(f"The volume was not changed, because {level} is over the limit of {self.volume_max}. Which number do you want?")
+        elif level > (current or 0) + self.volume_jump:
+            doubted, at = self.doubted
+            if doubted != level or not 3 < time.monotonic() - at < 180:   # the same call again at once is the model, not the person
+                self.doubted = (level, time.monotonic())
+                raise PlayerError(f"The volume was not changed yet, because that is much louder than now. Do you really want it at {level}?")
+        self.doubted = (None, 0)
+        await self.ha.media("volume_set", self.avr, volume_level=level / 100)
+        return f"The volume is now {level}."

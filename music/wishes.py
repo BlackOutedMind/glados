@@ -19,6 +19,11 @@ _START = re.compile(r"^(?:please\s+)?(?:play|put on|toca|toque|bota|coloca)\s+",
 _NOTHING = {"", "music", "some music", "something", "anything", "a song", "some songs", "spotify", "my music", "musica", "música"}
 # Versions nobody means unless they say so.
 _OTHERS = {"karaoke", "cover", "remix", "live", "instrumental", "tribute", "acoustic", "sped", "slowed", "nightcore", "demo", "remastered"}
+# Kinds of music, for which a playlist is what they mean and not a song of that name.
+_GENRES = set("jazz rock pop metal punk blues classical techno house trance funk soul disco reggae rap country folk ambient lofi electronic "
+              "indie samba pagode sertanejo mpb forro synthwave".split()) | {
+    "hip hop", "lo fi", "bossa nova", "heavy metal", "r b", "drum and bass", "classic rock", "k pop", "relaxing", "chill", "christmas",
+    "workout", "party", "focus", "sleep", "study", "dinner"}
 
 
 @dataclass
@@ -60,6 +65,8 @@ def split(query):
         query = re.sub(r"^(?:the|my|an?)\s+", "", query, flags=re.IGNORECASE)
     elif match := re.match(r"(?:some|a (?:bit|little) (?:of )?)\s*(.+)", query, re.IGNORECASE):
         kind, query = "mood", match[1]   # "some jazz"
+    if not kind and " ".join(words(re.sub(r"\s+(?:music|songs|tunes)$", "", query, flags=re.IGNORECASE))) in _GENRES:
+        kind = "mood"
     name, by, artist = query.rpartition(" by ")
     return (kind, name, artist) if by and kind != "mood" else (kind, query, "")
 

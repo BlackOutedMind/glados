@@ -9,7 +9,13 @@ Runs on the Tesla P4 VM, where the music is. Port 8780.
 | anywhere else, "Sirius XM" | that HEOS favorite, on the receiver |
 | anywhere else, nothing named | what Spotify was last playing, else the radio favorite, else liked songs, on the receiver |
 
-Naming another Spotify device ("on my laptop") plays there, from Spotify.
+Naming another Spotify device ("on my laptop") plays there, from Spotify. "On Spotify" skips the library, "from my library" skips Spotify, and "on the AVR", "on the home theater" and the like are the usual place.
+
+From Spotify's results she takes the one closest to the words, not the first: "Creep by Radiohead" isn't TLC's. Just a band's name plays its music, and a kind of music ("some jazz") plays a playlist.
+
+**Volume** goes to a number, up, down or mute, on the receiver. Above `VOLUME_MAX` it is refused. A jump of more than `VOLUME_JUMP` has to be asked for twice, in case the number was misheard. This only covers requests through this service, so set the receiver's own volume limit as well if it has one.
+
+**What's playing** comes from Spotify, HEOS or the receiver, whichever is on. For an input that gives no title, such as a game console, she names the input.
 
 ## Install
 
@@ -48,8 +54,8 @@ A Spotify login [lasts 180 days](https://developer.spotify.com/documentation/web
 
 ## API
 
-`POST /play {query, source, requester, device}` and `POST /stop` answer `{ok, action, title, message}`, plus `url` for `source: "discord"`. They need `Authorization: Bearer <MUSIC_TOKEN>`. `POST /rescan` reads the library again; that also happens every 6 hours.
+`POST /play {query, source, requester, device, volume}`, `POST /stop`, `POST /volume {level, change}` and `POST /playing` answer `{ok, action, title, message}`, plus `url` for `source: "discord"`. They need `Authorization: Bearer <MUSIC_TOKEN>`. `POST /rescan` reads the library again; that also happens every 6 hours.
 
 Links to files can't be guessed and stop working after 12 hours.
 
-Other settings: `PUBLIC_URL` (`http://192.168.1.140:8780`), `LIBRARY_READ_TAGS`, `LIBRARY_RESCAN_HOURS`, `TEMP_MAX_DAYS`, `MUSIC_MAX_MINUTES` (15), `DOWNLOAD_SEARCH_SUFFIX`, `FILE_LINK_HOURS`, `PHONE_DEVICE_NAMES`, `PHONE_DEVICE_TYPES`, `PHONE_RESUME`, `AVR_WAKE_SECONDS` (25), `MUSIC_UID` and `MUSIC_GID` (1000).
+Other settings: `PUBLIC_URL` (`http://192.168.1.140:8780`), `LIBRARY_READ_TAGS`, `LIBRARY_RESCAN_HOURS`, `TEMP_MAX_DAYS`, `MUSIC_MAX_MINUTES` (15), `DOWNLOAD_SEARCH_SUFFIX`, `FILE_LINK_HOURS`, `PHONE_DEVICE_NAMES`, `PHONE_DEVICE_TYPES`, `PHONE_RESUME`, `AVR_WAKE_SECONDS` (25), `VOLUME_MAX` (60), `VOLUME_JUMP` (20), `VOLUME_STEP` (5), `MUSIC_UID` and `MUSIC_GID` (1000).

@@ -1,5 +1,6 @@
 # Lets Assist, dashboards and automations play music through music/server.py.
 # Copy to <Home Assistant config>/packages/. See homeassistant/README.md.
+# custom_sentences/en/glados_music.yaml goes with it.
 #
 # Needs in secrets.yaml:   glados_music_auth: "Bearer <MUSIC_TOKEN from music/.env>"
 
@@ -10,7 +11,7 @@ rest_command:
     headers:
       Authorization: !secret glados_music_auth
     content_type: "application/json"
-    payload: "{{ {'query': query, 'source': 'home_assistant', 'requester': 'Home Assistant'} | to_json }}"
+    payload: "{{ {'query': query, 'volume': volume, 'source': 'home_assistant', 'requester': 'Home Assistant'} | to_json }}"
     timeout: 90          # the receiver may have to turn on first
   glados_stop_music:
     url: "http://192.168.1.140:8780/stop"
@@ -19,6 +20,22 @@ rest_command:
       Authorization: !secret glados_music_auth
     content_type: "application/json"
     payload: "{\"source\": \"home_assistant\"}"
+    timeout: 30
+  glados_volume:
+    url: "http://192.168.1.140:8780/volume"
+    method: post
+    headers:
+      Authorization: !secret glados_music_auth
+    content_type: "application/json"
+    payload: "{{ {'level': level, 'change': change} | to_json }}"
+    timeout: 30
+  glados_now_playing:
+    url: "http://192.168.1.140:8780/playing"
+    method: post
+    headers:
+      Authorization: !secret glados_music_auth
+    content_type: "application/json"
+    payload: "{}"
     timeout: 30
 
 script:
@@ -31,15 +48,26 @@ script:
     fields:
       query:
         name: What to play
-        description: The song, artist or station in the user's own words, such as Still Alive or music by Tim Maia.
+        description: >-
+          The song, artist or station in the user's own words, such as Still Alive or music by Tim Maia. Add "on Spotify" only if they said Spotify.
         example: Still Alive
         required: false
         selector:
           text:
+      volume:
+        name: Volume
+        description: Only if they named a number for the volume, as in "play it at 30".
+        example: 30
+        required: false
+        selector:
+          number:
+            min: 0
+            max: 100
     sequence:
       - action: rest_command.glados_play_music
         data:
-          query: "{{ query | default('') }}"
+          query: "{{ query | default('', true) }}"
+          volume: "{{ volume | default('', true) }}"
         response_variable: answer
         continue_on_error: true
       - variables:
@@ -51,7 +79,7 @@ script:
 
   glados_stop_music:
     alias: Stop music
-    description: Stops the music at home. Tell the user the returned message.
+    description: Stops or pauses the music at home, whatever plays it. Tell the user the returned message.
     mode: single
     sequence:
       - action: rest_command.glados_stop_music
@@ -63,3 +91,91 @@ script:
               {{ (answer | default({})).get('content', {}).get('message', 'The music service does not answer.') }}
       - stop: Done
         response_variable: result
+
+  glados_now_playing:
+    alias: What is playing
+    description: >-
+      Reads which song, station or input is playing at home right now, for "what's playing?", "what song is this?" or "who sings this?".
+      Takes no arguments. Tell the user the returned message.
+    mode: queued
+    sequence:
+      - action: rest_command.glados_now_playing
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          result:
+            message: >-
+              {{ (answer | default({})).get('content', {}).get('message', 'The music service does not answer, so what is playing is unknown.') }}
+      - stop: Done
+        response_variable: result
+
+  glados_volume:
+    alias: Receiver volume
+    description: >-
+      Changes the volume of the receiver (the AVR, the home theater), for "set the volume to 30", "louder", "turn it down" or "mute it".
+      Tell the user the returned message. If it asks whether they really want a number and they say yes, call it again with that number.
+    mode: queued
+    fields:
+      level:
+        name: Number
+        description: The number they said, such as 30.
+        example: 30
+        required: false
+        selector:
+          number:
+            min: 0
+            max: 999
+      change:
+        name: Change
+        description: up for louder, down for quieter, mute or unmute. Leave out when they said a number to set.
+        example: up
+        required: false
+        selector:
+          select:
+            options: ["up", "down", "mute", "unmute"]
+    sequence:
+      - action: rest_command.glados_volume
+        data:
+          level: "{{ level | default('') }}"
+          change: "{{ change | default('', true) }}"
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          result:
+            message: >-
+              {{ (answer | default({})).get('content', {}).get('message', 'The music service does not answer. The volume was not changed.') }}
+      - stop: Done
+        response_variable: result
+
+# Short sentences that Home Assistant would otherwise answer itself, with its own commands for the receiver. It pauses
+# the receiver's two players one after the other, and it sets any volume it hears. The sentences are in custom_sentences/.
+# They have the names of her tools, because she sees them in the conversation and repeats them when someone answers "yes".
+intent_script:
+  script__glados_stop_music:
+    action:
+      - action: script.glados_stop_music
+        response_variable: answer
+      - stop: Done
+        response_variable: answer
+    speech:
+      text: >-
+        {{ action_response.message }} {{ '' if not action_response.message.startswith('Stopped') else ['Silence. Finally.', 'It was not helping the test results anyway.', 'You may now hear yourself think. My condolences.'] | random }}
+  script__glados_volume:
+    action:
+      - action: script.glados_volume
+        data:
+          level: "{{ level | default('') }}"
+          change: "{{ change | default('') }}"
+        response_variable: answer
+      - stop: Done
+        response_variable: answer
+    speech:
+      text: "{{ action_response.message }}"
+  script__glados_now_playing:
+    action:
+      - action: script.glados_now_playing
+        response_variable: answer
+      - stop: Done
+        response_variable: answer
+    speech:
+      text: "{{ action_response.message }}"
