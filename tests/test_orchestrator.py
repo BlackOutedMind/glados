@@ -542,6 +542,14 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
                                   for c in p["message"].get("tool_calls", [])], [call])
                 self.assertEqual("".join(p["message"]["content"] for p in pieces), "")
 
+        # The same in real calls, whole and streamed. The caller knows no light__HassTurnOff.
+        for call, right in [(("light__HassTurnOff", {"area": "Office"}), (off, {"area": "Office", "domain": ["light"]})),
+                            (("HassTurnOff", {"area": "Office"}), (off, {"area": "Office"})), (("other", {"a": 1}), ("other", {"a": 1}))]:
+            whole = (await toolcalls.fix_whole({"message": toolcalls.as_message([call])}, offer))["message"]
+            pieces = await self.stream("", offer, call)
+            for calls in (whole["tool_calls"], [c for p in pieces for c in p["message"].get("tool_calls", [])]):
+                self.assertEqual([(c["function"]["name"], c["function"]["arguments"]) for c in calls], [right])
+
     async def test_asks_again_for_missing_arguments(self):
         off, asked, answer = "intent__HassTurnOff", [], {"name": ["Lamp"]}
 

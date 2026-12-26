@@ -234,15 +234,22 @@ class Offer:
         return [(name, arguments)]
 
     def repair(self, answer):
-        """The answer with the arguments of its real calls in the shape the tools ask for."""
+        """The answer with its real calls in the shape the tools ask for, and under their right names.
+
+        A real call can have a wrong first half too, as in light__HassTurnOff. The caller would only say that there is no such tool.
+        """
         message = answer.get("message") or {}
         if not message.get("tool_calls"):
             return answer
         calls = []
         for call in message["tool_calls"]:
             function = call.get("function") or {}
-            for _, arguments in self._each(function.get("name"), function.get("arguments")):
-                calls.append({**call, "function": {**function, "arguments": arguments}})
+            name, arguments = function.get("name"), function.get("arguments") or {}
+            known = _known(self.names)
+            if name not in self.names and name in known and isinstance(arguments, dict):
+                name, arguments = _call(name, known, arguments, self.types)
+            for name, arguments in self._each(name, arguments):
+                calls.append({**call, "function": {**function, "name": name, "arguments": arguments}})
         return {**answer, "message": {**message, "tool_calls": calls}}
 
     def begins_with_call(self, content):
