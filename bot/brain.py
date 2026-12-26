@@ -83,6 +83,10 @@ TODO_TOOLS = [
          ["item"], item=text(_ITEM), category=text(_CATEGORY)),
     tool("remove_todo", "Delete a task that won't be done from their list. For 'delete the dentist from my list'.",
          ["item"], item=text(_ITEM), category=text(_CATEGORY)),
+    tool("set_reminder", "Set a reminder for them. For 'remind me to call mom at 5', 'remind me about the oven in 20 minutes' or 'me lembra "
+         "de pagar a conta amanhã às 9'. It is sent to them in private and said out loud at their home. If no time was given, ask for it.",
+         ["about", "when"], about=text("What to do, without the time, such as call mom"),
+         when=text("Day and time in their own words, such as tomorrow at 9, in 20 minutes, or every Monday at 8 PM. Never work out a date yourself")),
     tool("get_weather", "Read the weather now and the forecast for the coming days, at their home or in any city. For 'will it rain "
          "tomorrow?' or 'como tá o tempo em Lisboa?'.",
          place=text("Leave out for their home. Only if they named a city: its full English name, such as Lisbon")),
@@ -104,6 +108,30 @@ TODO_TOOLS = [
          "they say yes.", ["device", "power"], device=text("The computer or console, such as desktop or PS4"),
          power=text("on or off", enum=["on", "off"])),
     tool("device_status", "Read which computers and game consoles at their home are on. For 'is my computer on?' or 'o PS4 tá ligado?'."),
+]
+# What is private: only in direct messages with the same people.
+_EVENT = "A few words of its title, as they said them"
+_DAY = "The day it is on now. Leave out unless they said it"
+CALENDAR_TOOLS = [
+    tool("list_reminders", "Read the reminders they have set. For 'what reminders do I have?' or 'quais são meus lembretes?'."),
+    tool("cancel_reminder", "Cancel a reminder. For 'cancel the reminder about the oven' or 'delete all my reminders'.", ["about"],
+         about=text("A few words of it, or all")),
+    tool("read_calendar", "Read their Google Calendar. For 'what's on my calendar?', 'what do I have tomorrow?', 'am I free on Friday?' or "
+         "'o que tenho na agenda essa semana?'.",
+         period=text("The day or period in their words, such as today, Friday, next week or March. Leave out for the next seven days")),
+    tool("add_calendar_event", "Add an event or a date to their Google Calendar. For 'put the dentist on my calendar for Tuesday at 3', 'I have "
+         "dinner with Ana on Friday at 8' or 'bota o aniversário do Leo dia 3 de março'.", ["title", "when"],
+         title=text("Short, such as Dentist or Leo's birthday"),
+         when=text("Day and start time in their own words, such as Tuesday at 3 PM, March 3, or every Monday at 6 PM"),
+         until=text("When it ends, or how long it takes. Leave out unless they said it"), place=text("Leave out unless they said it"),
+         calendar=text("Leave out unless they named one of their calendars")),
+    tool("change_calendar_event", "Move or change an event in their Google Calendar. For 'move the dentist to Thursday' or 'push the meeting "
+         "back an hour'.", ["event"], event=text(_EVENT), day=text(_DAY),
+         to=text("The new day or time in their words, such as Thursday, at 4 PM or an hour later"),
+         title=text("A new title. Leave out unless they want one"), place=text("A new place. Leave out unless they want one")),
+    tool("delete_calendar_event", "Delete an event from their Google Calendar. For 'cancel the dentist' or 'tira a reunião da agenda'.", ["event"],
+         event=text(_EVENT), day=text(_DAY),
+         all={"type": "boolean", "description": "true only if they want every one of a repeating event gone"}),
 ]
 # In direct messages with the same people, music means the receiver at home, and she can reach the rest of the house.
 HOME_TOOLS = [

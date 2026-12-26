@@ -1,0 +1,209 @@
+# Lets Assist read and change the user's Google Calendar through todo/server.py, which understands days and times as people say them.
+# Copy to <Home Assistant config>/packages/. See homeassistant/README.md.
+#
+# Needs in secrets.yaml:   glados_todo_auth: "Bearer <TODO_TOKEN from todo/.env>"   (the same one as for the to-do lists)
+
+rest_command:
+  glados_calendar:
+    url: "http://192.168.1.140:8771/{{ action }}"
+    method: post
+    headers:
+      Authorization: !secret glados_todo_auth
+    content_type: "application/json"
+    payload: "{{ {'period': period | default('') | string, 'event': event | default('') | string, 'title': title | default('') | string, 'when': when | default('') | string, 'until': until | default('') | string, 'place': place | default('') | string, 'calendar': calendar | default('') | string, 'day': day | default('') | string, 'to': to | default('') | string, 'all': all | default('') | string} | to_json }}"
+    timeout: 60
+
+script:
+  glados_read_calendar:
+    alias: Read the calendar
+    description: >-
+      Reads the user's Google Calendar, for "what's on my calendar?", "what do I have tomorrow?", "am I free on Friday?" or "what does next
+      week look like?". Answer only what they asked. Tell the user the returned message.
+    mode: queued
+    fields:
+      period:
+        name: Period
+        description: "The day or period in their words, such as today, Friday, next week or March. Leave out for the next seven days."
+        example: "tomorrow"
+        required: false
+        selector:
+          text:
+    sequence:
+      - action: rest_command.glados_calendar
+        data:
+          action: read_calendar
+          period: "{{ period | default('', true) }}"
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          content: "{{ (answer | default({})).get('content') or {} }}"
+          result:
+            message: >-
+              {{ content.get('result') or content.get('error') or 'The calendar service does not answer. What is in the calendar is unknown.' }}
+      - stop: Done
+        response_variable: result
+
+  glados_add_calendar_event:
+    alias: Add a calendar event
+    description: >-
+      Adds an event or a date to the user's Google Calendar, for "put the dentist on my calendar for Tuesday at 3", "I have dinner with Ana on
+      Friday at 8" or "add Leo's birthday on March 3". Tell the user the returned message.
+    mode: queued
+    fields:
+      title:
+        name: Title
+        description: "Short, such as Dentist or Leo's birthday."
+        example: "Dentist"
+        required: true
+        selector:
+          text:
+      when:
+        name: When
+        description: "Day and start time in their own words, such as Tuesday at 3 PM, March 3, or every Monday at 6 PM."
+        example: "Tuesday at 3 PM"
+        required: true
+        selector:
+          text:
+      until:
+        name: Until
+        description: "When it ends, or how long it takes. Leave out unless they said it."
+        example: "5 PM"
+        required: false
+        selector:
+          text:
+      place:
+        name: Place
+        description: "Leave out unless they said it."
+        example: "Main Street 5"
+        required: false
+        selector:
+          text:
+      calendar:
+        name: Calendar
+        description: "Leave out unless they named one of their calendars."
+        example: "Family"
+        required: false
+        selector:
+          text:
+    sequence:
+      - action: rest_command.glados_calendar
+        data:
+          action: add_calendar_event
+          title: "{{ title | default('', true) }}"
+          when: "{{ when | default('', true) }}"
+          until: "{{ until | default('', true) }}"
+          place: "{{ place | default('', true) }}"
+          calendar: "{{ calendar | default('', true) }}"
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          content: "{{ (answer | default({})).get('content') or {} }}"
+          result:
+            message: >-
+              {{ content.get('result') or content.get('error') or 'The calendar service does not answer. Nothing was changed.' }}
+      - stop: Done
+        response_variable: result
+
+  glados_change_calendar_event:
+    alias: Change a calendar event
+    description: >-
+      Moves or changes an event in the user's Google Calendar, for "move the dentist to Thursday" or "push the meeting back an hour". Tell the user the returned message.
+    mode: queued
+    fields:
+      event:
+        name: Event
+        description: "A few words of its title, as the user said them."
+        example: "dentist"
+        required: true
+        selector:
+          text:
+      day:
+        name: Day
+        description: "The day it is on now. Leave out unless they said it."
+        example: "Tuesday"
+        required: false
+        selector:
+          text:
+      to:
+        name: To
+        description: "The new day or time in their words, such as Thursday, at 4 PM or an hour later."
+        example: "Thursday"
+        required: false
+        selector:
+          text:
+      title:
+        name: Title
+        description: "A new title. Leave out unless they want one."
+        example: "Dentist, bring papers"
+        required: false
+        selector:
+          text:
+      place:
+        name: Place
+        description: "A new place. Leave out unless they want one."
+        example: "Main Street 5"
+        required: false
+        selector:
+          text:
+    sequence:
+      - action: rest_command.glados_calendar
+        data:
+          action: change_calendar_event
+          event: "{{ event | default('', true) }}"
+          day: "{{ day | default('', true) }}"
+          to: "{{ to | default('', true) }}"
+          title: "{{ title | default('', true) }}"
+          place: "{{ place | default('', true) }}"
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          content: "{{ (answer | default({})).get('content') or {} }}"
+          result:
+            message: >-
+              {{ content.get('result') or content.get('error') or 'The calendar service does not answer. Nothing was changed.' }}
+      - stop: Done
+        response_variable: result
+
+  glados_delete_calendar_event:
+    alias: Delete a calendar event
+    description: >-
+      Deletes an event from the user's Google Calendar, for "cancel the dentist" or "take the meeting off my calendar". Tell the user the returned message.
+    mode: queued
+    fields:
+      event:
+        name: Event
+        description: "A few words of its title, as the user said them."
+        example: "dentist"
+        required: true
+        selector:
+          text:
+      day:
+        name: Day
+        description: "The day it is on now. Leave out unless they said it."
+        example: "Tuesday"
+        required: false
+        selector:
+          text:
+      all:
+        name: All
+        description: "True only if they want every one of a repeating event gone."
+        example: "false"
+        required: false
+        selector:
+          boolean:
+    sequence:
+      - action: rest_command.glados_calendar
+        data:
+          action: delete_calendar_event
+          event: "{{ event | default('', true) }}"
+          day: "{{ day | default('', true) }}"
+          all: "{{ all | default('', true) }}"
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          content: "{{ (answer | default({})).get('content') or {} }}"
+          result:
+            message: >-
+              {{ content.get('result') or content.get('error') or 'The calendar service does not answer. Nothing was changed.' }}
+      - stop: Done
+        response_variable: result

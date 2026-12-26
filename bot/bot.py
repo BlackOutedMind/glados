@@ -24,8 +24,9 @@ from discord.ext import commands, tasks
 import alerts
 import brat
 import days
+import due
 import polls
-from brain import BRAT_STYLES, CITY_WEATHER_TOOL, HOME_TOOLS, MEME_TOOL, MINECRAFT_TOOL, TODO_TOOLS, TOOLS, Brain, Unreachable
+from brain import BRAT_STYLES, CALENDAR_TOOLS, CITY_WEATHER_TOOL, HOME_TOOLS, MEME_TOOL, MINECRAFT_TOOL, TODO_TOOLS, TOOLS, Brain, Unreachable
 from call import Call, Speech, VoiceOffline, wake_pattern
 from jukebox import ONCE, QUEUE, SONG, Radio, Song
 from memes import MemeError, Memes, is_youtube, parse
@@ -45,6 +46,7 @@ HER_WORDS = re.compile(r"\byou (?:just )?said\b|\b(?:voce|vc) (?:acabou de )?(?:
 JUST_LOOP = re.compile(r"\bloop\b(?!.*\b(?:song|this|it|one|track|musica|essa|esta)\b)")
 ONE_SONG = re.compile(r"\b(?:song|track|musica)\b")
 TODO_NAMES = {t["function"]["name"] for t in TODO_TOOLS}
+CALENDAR_NAMES = {t["function"]["name"] for t in CALENDAR_TOOLS}
 HOME_MUSIC = {"play_music": "play", "stop_music": "stop", "now_playing": "playing", "set_volume": "volume"}   # tool: path in music/
 REPLYING = "\n(They are replying to "    # in front of the message that someone replies to
 MAX_FILE = 25 * 1024 * 1024
@@ -182,8 +184,12 @@ class Glados(commands.Bot):
         if s.reactor_url:
             self.minecraft = Minecraft(self, s.reactor_url, s.reactor_token, s.minecraft_batch)
             self.following = asyncio.create_task(self.minecraft.follow())
-        if s.alert_token and s.alert_users:
-            self.alerts = alerts.Alerts(self, s.alert_token, s.alert_users, s.alert_severities, s.alert_speak_url, s.alert_repeat)
+        wanted = {}
+        if s.todo_token and s.todo_users:
+            wanted["/reminders"] = due.Reminders(self, s.todo_token, s.todo_users).receive
+        if wanted or s.alert_token and s.alert_users:
+            self.alerts = alerts.Alerts(self, s.alert_token if s.alert_users else "", s.alert_users, s.alert_severities, s.alert_speak_url,
+                                        s.alert_repeat, more=wanted)
             await self.alerts.start()
 
     async def close(self):
@@ -500,7 +506,7 @@ class Glados(commands.Bot):
     def tools_for(self, guild, member):
         todos = TODO_TOOLS if self.may_use_todos(member) else [CITY_WEATHER_TOOL] if self.settings.todo_url and self.settings.todo_token else []
         if guild is None:
-            home = HOME_TOOLS if self.may_use_todos(member) else []
+            home = HOME_TOOLS + CALENDAR_TOOLS if self.may_use_todos(member) else []
             return [t for t in TOOLS if t["function"]["name"] == "make_brat"] + todos + [
                 t for t in home if self.settings.music_url or t["function"]["name"] not in HOME_MUSIC]
         found = [*TOOLS, *todos]
@@ -527,12 +533,12 @@ class Glados(commands.Bot):
         guild = getattr(member, "guild", None)
         get = arguments.get
         try:
-            if guild is None and (name in HOME_MUSIC or name in ("control_home", "request_media")):
+            if guild is None and (name in HOME_MUSIC or name in CALENDAR_NAMES or name in ("control_home", "request_media")):
                 if not self.may_use_todos(member):
                     return "Failed: this isn't theirs to ask."
                 if name == "control_home":
                     return await self.todo(name, {"request": str(get("request") or said), "conversation": f"discord-{member.id}"})
-                if name == "request_media":
+                if name == "request_media" or name in CALENDAR_NAMES:
                     return await self.todo(name, arguments)
                 if days.plain(str(get("query") or "")) in ANYTHING:
                     arguments = {**arguments, "query": ""}

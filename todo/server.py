@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
-"""GLaDOS's todo list, weather, receiver, shows, computers, consoles, server overview and media requests: a small HTTP service, mostly in front of Home Assistant.
+"""GLaDOS's todo list, reminders, calendar, weather, receiver, shows, computers, consoles, server overview and media requests: a small HTTP service, mostly in front of Home Assistant.
 
 Open WebUI reads /openapi.json and offers the actions to her as tools; the
 Discord bot calls the same ones. Every category is a list in Home Assistant, so
 its app, dashboards and voice assistant show the same tasks. The forecast and the
 receiver, computers and consoles go through the scripts in homeassistant/packages/
 that the voice assistant uses too. How the servers are doing comes from Grafana, see
-overview.py, and movies and shows are requested in Jellyseerr, see jellyseerr.py.
+overview.py, and movies and shows are requested in Jellyseerr, see jellyseerr.py. Reminders are
+kept here, see reminders.py, and the calendar is Google's, see gcal.py.
 
 Needs TODO_TOKEN, HA_URL and HA_TOKEN, GRAFANA_URL and GRAFANA_TOKEN for the overview, and JELLYSEERR_URL
-and JELLYSEERR_KEY for requests. Python 3.11+, standard library only.
+and JELLYSEERR_KEY for requests. The calendar needs what google_login.py gives. Python 3.11+, standard library only.
   server.py                   run the service
   server.py import TODO.md    copy the open tasks of a markdown list into Home Assistant
 """
 
+import datetime
 import hmac
 import json
 import os
@@ -25,8 +27,12 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
+import gcal
+import reminders
 import watch
+import when
 from jellyseerr import Jellyseerr
 from overview import Servers
 
@@ -41,6 +47,10 @@ COMPUTER = re.compile(r"\b(computers?|pc|desktop|workstation|ps ?[345]|play ?sta
 
 class Problem(Exception):
     """Something the user has to clear up. Its text goes back to the model."""
+
+
+SIGN_IN = ("The login for Google Calendar has expired or was withdrawn. The user has to run todo/google_login.py again. "
+           "Nothing was read or changed.")
 
 
 def tidy(value, name):
@@ -147,6 +157,7 @@ class TodoList:
     def __init__(self, home, default_category="Home", servers=None, jellyseerr=None):
         self.home, self.default_category, self.servers, self.jellyseerr = home, default_category, servers, jellyseerr
         self.cinema = watch.Cinema(home, None)
+        self.reminders = self.calendar = None   # set at the start, if they are set up
         self.lock = threading.Lock()
 
     @staticmethod
@@ -168,7 +179,7 @@ class TodoList:
                 for name, entity in wanted.items() for i in found.get(entity, []) if i.get("summary")]
 
     @staticmethod
-    def find(items, text):
+    def find(items, text, where="on the list"):
         """The one item meant by text: the exact wording first, then any that contains it."""
         wanted = words(text)
         matches = [i for i in items if words(i["text"]) == wanted]
@@ -177,7 +188,7 @@ class TodoList:
         if not matches and stems(text):
             matches = [i for i in items if stems(text) <= stems(i["text"])]
         if not matches:
-            raise Problem(f'Nothing on the list matches "{text}".')
+            raise Problem(f'Nothing {where} matches "{text}".')
         if len(matches) > 1:
             options = "; ".join(f"{i['text']} ({i['category']})" for i in matches[:10])
             raise Problem(f'"{text}" matches more than one item. Nothing was changed. Ask which one: {options}')
@@ -272,6 +283,51 @@ class TodoList:
         if not self.jellyseerr:
             raise Problem("Requests aren't set up: JELLYSEERR_URL and JELLYSEERR_KEY are missing in todo/.env. Nothing was requested.")
         return self.jellyseerr.request(tidy(title, "title"), kind, year, seasons)
+
+    def set_reminder(self, about=None, when=None):
+        return self.need_reminders().add(about, when)
+
+    def need_reminders(self):
+        if not self.reminders:
+            raise Problem("Reminders aren't set up. Nothing was set.")
+        return self.reminders
+
+    def list_reminders(self):
+        waiting = self.need_reminders().waiting()
+        return "Reminders: " + "; ".join(f"{r['text']} ({r['category']})" for r in waiting) + "." if waiting else "There are no reminders."
+
+    def cancel_reminder(self, about=None):
+        waiting = self.need_reminders().waiting()
+        if not waiting:
+            raise Problem("There are no reminders to cancel.")
+        if about and re.fullmatch(r"(?:all|every|everything|all of them)(?: (?:my |the )?reminders?)?", about.strip(), re.I):
+            found = waiting
+        elif len(waiting) == 1 and (not about or re.fullmatch(r"(?:it|this|that|the|my|last|reminder|\s)+", about, re.I)):
+            found = waiting
+        elif not about:
+            raise Problem("Nothing was cancelled. Ask which one: " + "; ".join(f"{r['text']} ({r['category']})" for r in waiting[:10]))
+        else:
+            found = [self.find(waiting, tidy(about, "reminder"), "among the reminders")]
+        self.reminders.drop({r["id"] for r in found})
+        return "Cancelled: " + "; ".join(f'"{r["text"]}" ({r["category"]})' for r in found) + "."
+
+    def need_calendar(self):
+        if not self.calendar:
+            raise Problem("Google Calendar isn't connected yet: the user has to sign in once with todo/google_login.py. Nothing was read or changed.")
+        return self.calendar
+
+    def read_calendar(self, period=None):
+        return self.need_calendar().read(period)
+
+    def add_calendar_event(self, title, when=None, until=None, place=None, calendar=None):
+        with self.lock:   # the same wish can arrive twice at once
+            return self.need_calendar().add(title, when, until, place, calendar)
+
+    def change_calendar_event(self, event, day=None, to=None, title=None, place=None):
+        return self.need_calendar().change(event, day, to, title, place)
+
+    def delete_calendar_event(self, event, day=None, all=None):
+        return self.need_calendar().delete(event, day, str(all).lower() == "true")
 
     def control_home(self, request, conversation=None):
         # device_power asks a person before it shuts a computer down. Between two of her, one could answer the other.
@@ -372,6 +428,39 @@ ACTIONS = {
                       ["title"]),
 }
 
+WHEN_PARAM = {"type": "string", "description": "Day and time in the user's own words, e.g. tomorrow at 9, in 20 minutes, or every Monday at 8 PM"}
+EVENT_PARAM = {"type": "string", "description": "A few words of its title, as the user said them"}
+DAY_PARAM = {"type": "string", "description": "The day it is on now. Leave out unless they said it"}
+ACTIONS.update({
+    "set_reminder": ("set_reminder", 'Set a reminder, for "remind me to call mom at 5", "remind me about the oven in 20 minutes" or "remind me'
+                     ' every Monday to take out the trash". It is said out loud at home and sent on Discord when it is time.',
+                     {"about": {"type": "string", "description": "What to do, without the time, e.g. call mom"}, "when": WHEN_PARAM}, ["about", "when"]),
+    "list_reminders": ("list_reminders", 'Read the reminders that are set, for "what reminders do I have?".', {}, []),
+    "cancel_reminder": ("cancel_reminder", 'Cancel a reminder, for "cancel the reminder about the oven" or "delete all my reminders".',
+                        {"about": {"type": "string", "description": "A few words of it, or all"}}, ["about"]),
+    "read_calendar": ("read_calendar", 'Read the user\'s Google Calendar, for "what\'s on my calendar?", "what do I have tomorrow?", "am I free on'
+                      ' Friday?" or "what does next week look like?".',
+                      {"period": {"type": "string", "description": "The day or period in their words, e.g. today, Friday, next week or March."
+                                  " Leave out for the next seven days"}}, []),
+    "add_calendar_event": ("add_calendar_event", 'Add an event or a date to the user\'s Google Calendar, for "put the dentist on my calendar for Tuesday at 3",'
+                           ' "I have dinner with Ana on Friday at 8" or "add Leo\'s birthday on March 3".',
+                           {"title": {"type": "string", "description": "Short, e.g. Dentist or Leo's birthday"},
+                            "when": {"type": "string", "description": "Day and start time in their own words, e.g. Tuesday at 3 PM, March 3, or every Monday at 6 PM"},
+                            "until": {"type": "string", "description": "When it ends, or how long it takes. Leave out unless they said it"},
+                            "place": {"type": "string", "description": "Leave out unless they said it"},
+                            "calendar": {"type": "string", "description": "Leave out unless they named one of their calendars"}}, ["title", "when"]),
+    "change_calendar_event": ("change_calendar_event", 'Move or change an event in the user\'s Google Calendar, for "move the dentist to Thursday",'
+                              ' "push the meeting back an hour" or "rename it".',
+                              {"event": EVENT_PARAM, "day": DAY_PARAM,
+                               "to": {"type": "string", "description": "The new day or time in their words, e.g. Thursday, at 4 PM or an hour later"},
+                               "title": {"type": "string", "description": "A new title. Leave out unless they want one"},
+                               "place": {"type": "string", "description": "A new place. Leave out unless they want one"}}, ["event"]),
+    "delete_calendar_event": ("delete_calendar_event", 'Delete an event from the user\'s Google Calendar, for "cancel the dentist" or "take the meeting'
+                              ' off my calendar".',
+                              {"event": EVENT_PARAM, "day": DAY_PARAM,
+                               "all": {"type": "boolean", "description": "true only if they want every one of a repeating event gone"}}, ["event"]),
+})
+
 # Only for the Discord bot, so not in openapi(): Open WebUI has no need to ask her to ask herself.
 BOT_ACTIONS = {"control_home": ("control_home", "", {"request": {}, "conversation": {}}, ["request"])}
 
@@ -386,6 +475,13 @@ FAILED = {
     "watch_show": "Home Assistant did not answer properly. The show may not have started.",
     "device_power": "Home Assistant did not answer properly. It is unknown whether anything was turned on or off.",
     "device_status": "Home Assistant did not answer properly. It is unknown what is on.",
+    "set_reminder": "The reminder could not be set.",
+    "list_reminders": "The reminders can't be read right now.",
+    "cancel_reminder": "The reminder could not be cancelled.",
+    "read_calendar": "Google Calendar did not answer properly. What is in the calendar is unknown.",
+    "add_calendar_event": "Google Calendar did not answer properly. The event may not have been added.",
+    "change_calendar_event": "Google Calendar did not answer properly. The event may not have changed.",
+    "delete_calendar_event": "Google Calendar did not answer properly. The event may not have been deleted.",
     "request_media": "Jellyseerr did not answer properly. The request may not have gone through.",
 }
 
@@ -404,7 +500,7 @@ def openapi():
         }}
     return {
         "openapi": "3.1.0",
-        "info": {"title": "GLaDOS todo list", "description": "The user's todo list, the weather, the receiver, computers and consoles at home, how the servers are doing, and requests for movies and shows", "version": "1.0.0"},
+        "info": {"title": "GLaDOS todo list", "description": "The user's todo list, reminders and calendar, the weather, the receiver, computers and consoles at home, how the servers are doing, and requests for movies and shows", "version": "1.0.0"},
         "paths": paths,
     }
 
@@ -459,8 +555,10 @@ def make_server(todos, token, address):
                 args["away"] = True
             try:
                 self.reply(200, {"result": getattr(todos, method)(**args)})
-            except Problem as e:
+            except (Problem, when.Unclear) as e:
                 self.reply(200, {"result": str(e)})  # not a failure: she should tell the user
+            except gcal.SignInNeeded:
+                self.reply(200, {"result": SIGN_IN})
             except OSError as e:
                 self.log_error("%s", e)
                 self.reply(500, {"error": FAILED.get(
@@ -489,6 +587,14 @@ if __name__ == "__main__":
         sys.exit(1 if import_markdown(todo_list, sys.argv[2]) else 0)
     if sys.argv[1:]:
         sys.exit(__doc__)
+    zone = reminders.Zone(todo_list.home)
+    todo_list.reminders = reminders.Reminders(
+        Path(os.environ.get("DATA_DIR") or ".") / "reminders.json", zone, lambda text: todo_list.home.script("glados_say_reminder", 90, message=text) == "said",
+        reminders.Bot(os.environ["BOT_URL"], os.environ["TODO_TOKEN"]) if os.environ.get("BOT_URL") else None)
+    todo_list.reminders.start()
+    login = [os.environ.get(n) for n in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN")]
+    if all(login):
+        todo_list.calendar = gcal.Calendar(gcal.Google(*login), lambda: datetime.datetime.now(ZoneInfo(zone())), todo_list.find)
     server = make_server(todo_list, os.environ["TODO_TOKEN"], ("0.0.0.0", int(os.environ.get("PORT") or 8771)))
     print(f"Lists in Home Assistant at {todo_list.home.url}, listening on {server.server_port}", flush=True)
     server.serve_forever()

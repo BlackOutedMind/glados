@@ -51,8 +51,29 @@ def describe(alert):
     return " ".join(line.split())[:400]
 
 
+async def send(bot, users, pieces):
+    """A direct message to each of them. True if it reached anyone."""
+    reached = False
+    for user_id in users:
+        try:
+            user = bot.get_user(user_id) or await bot.fetch_user(user_id)
+            channel = user.dm_channel or await user.create_dm()
+            for piece in pieces:
+                await channel.send(piece, suppress_embeds=True)
+        except (discord.DiscordException, aiohttp.ClientError, TimeoutError) as e:
+            log.warning("Message not delivered to one person: %s", e or type(e).__name__)
+            continue
+        reached = True
+        # So "what does that mean?" makes sense to her.
+        bot.history[channel.id].append({"role": "assistant", "content": "\n".join(pieces)})
+    return reached
+
+
 class Alerts:
-    def __init__(self, bot, token, users, severities, speak_url="", repeat_hours=12, port=PORT):
+    """Also the door for what else comes in over HTTP: `more` is {path: handler}. Without a token there are no alerts."""
+
+    def __init__(self, bot, token, users, severities, speak_url="", repeat_hours=12, port=PORT, more=None):
+        self.more = more or {}
         self.bot, self.token, self.users, self.severities = bot, token, users, severities
         self.speak_url, self.repeat, self.port = speak_url, datetime.timedelta(hours=repeat_hours), port
         self.lock = asyncio.Lock()
@@ -61,11 +82,12 @@ class Alerts:
 
     async def start(self):
         app = web.Application(client_max_size=4 * 1024 * 1024)
-        app.router.add_post("/alerts", self.receive)
+        for path, handler in ({"/alerts": self.receive} if self.token else {}).items() | self.more.items():
+            app.router.add_post(path, handler)
         self.runner = web.AppRunner(app, access_log=None)
         await self.runner.setup()
         await web.TCPSite(self.runner, "0.0.0.0", self.port).start()
-        log.info("Waiting for Grafana's alerts on port %d", self.port)
+        log.info("Waiting for %s on port %d", " and ".join((["Grafana's alerts"] if self.token else []) + [p.strip("/") for p in self.more]), self.port)
 
     async def stop(self):
         if self.runner:
@@ -152,19 +174,7 @@ class Alerts:
                 text += "\n" + fact
         pieces.append(text)
 
-        reached = False
-        for user_id in self.users:
-            try:
-                user = self.bot.get_user(user_id) or await self.bot.fetch_user(user_id)
-                channel = user.dm_channel or await user.create_dm()
-                for piece in pieces:
-                    await channel.send(piece, suppress_embeds=True)
-            except (discord.DiscordException, aiohttp.ClientError, TimeoutError) as e:
-                log.warning("Alert not delivered to one person: %s", e or type(e).__name__)
-                continue
-            reached = True
-            # So "what does that mean?" makes sense to her.
-            self.bot.history[channel.id].append({"role": "assistant", "content": "\n".join(pieces)})
+        reached = await send(self.bot, self.users, pieces)
         if reached and status == "firing" and self.speak_url:
             task = asyncio.create_task(self.speak(line, alerts))
             self.speaking.add(task)
