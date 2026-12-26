@@ -111,9 +111,11 @@ INTENTS = {
                             r"\b(?:enquete|votacao|poll|vote)\b"),
     "make_brat": re.compile(_ASK + r"(?:cria|crie|faz|faca|gera|gere|make|create|do)\b.{0,20}\bbrat\b"),
     "play_music": re.compile(_ASK + r"(?:toca|toque|bota|coloca|poe|play|put on)\b.{0,40}\S"),
+    "control_home": re.compile(r"\b(?:turn|switch|dim|set|make|apaga|acende|liga|desliga)\b.{0,40}\b(?:lights?|lamps?|luz|luzes)\b"
+                               r"|\b(?:lights?|lamps?)\b.{0,20}\b(?:on|off)$|\b(?:brighter|dimmer|darker|warmer|cooler)$"),
 }
-COMMANDS = {"create_event": "!event", "post_poll": "!poll", "make_brat": "!brat", "play_music": "!play"}
-_BY_NAME = {t["function"]["name"]: t for t in [*TOOLS, MEME_TOOL, MINECRAFT_TOOL]}
+COMMANDS = {"create_event": "!event", "post_poll": "!poll", "make_brat": "!brat", "play_music": "!play", "control_home": "naming the light or room"}
+_BY_NAME = {t["function"]["name"]: t for t in [*HOME_TOOLS, *TOOLS, MEME_TOOL, MINECRAFT_TOOL]}
 
 
 def intent(message):

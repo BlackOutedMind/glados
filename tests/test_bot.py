@@ -84,7 +84,9 @@ class Brain(unittest.IsolatedAsyncioTestCase):
     def test_intent(self):
         for text, wanted in {"GLaDOS, marca o jogo pra sexta": "create_event", "toca Tim Maia": "play_music",
                              "faz a enquete": "post_poll", "faz um brat escrito oi": "make_brat",
-                             "ontem a gente marcou um evento": None, "quem toca nessa banda?": None}.items():
+                             "ontem a gente marcou um evento": None, "quem toca nessa banda?": None,
+                             "a bit brighter": "control_home", "turn off the couch light": "control_home", "apaga a luz": "control_home",
+                             "do you like lamps?": None}.items():
             with self.subTest(text):
                 self.assertEqual(brain.intent(text), wanted)
 
