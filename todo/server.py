@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""GLaDOS's todo list, weather and receiver: a small HTTP service in front of Home Assistant.
+"""GLaDOS's todo list, weather, receiver, computers and consoles: a small HTTP service in front of Home Assistant.
 
 Open WebUI reads /openapi.json and offers the actions to her as tools; the
 Discord bot calls the same ones. Every category is a list in Home Assistant, so
 its app, dashboards and voice assistant show the same tasks. The forecast and the
-receiver's inputs come from the scripts in homeassistant/packages/ that the voice
-assistant uses too.
+receiver, computers and consoles go through the scripts in homeassistant/packages/
+that the voice assistant uses too.
 
 Needs TODO_TOKEN, HA_URL and HA_TOKEN. Python 3.11+, standard library only.
   server.py                   run the service
@@ -217,6 +217,12 @@ class TodoList:
     def receiver_power(self, power):
         return self.home.script("glados_receiver_power", timeout=75, power=tidy(power, "power"))
 
+    def device_power(self, device, power):
+        return self.home.script("glados_device_power", timeout=60, device=tidy(device, "device"), power=tidy(power, "power"))
+
+    def device_status(self):
+        return self.home.script("glados_device_status", timeout=30)
+
 
 def read_markdown(text):
     """[(category, task, notes)] for the open tasks of a markdown list: ## headings and - [ ] items."""
@@ -286,6 +292,12 @@ ACTIONS = {
     "receiver_power": ("receiver_power", 'Turn the receiver on or off, for "turn on the AVR", "turn off the receiver" or "shut down the'
                        ' home theater". Those are three names for one device.',
                        {"power": {"type": "string", "enum": ["on", "off"]}}, ["power"]),
+    "device_power": ("device_power", 'Turn a computer or a game console on or off, for "turn on my computer", "shut down the desktop" or'
+                     ' "turn off the PS4". Not for lights, TVs or the receiver.',
+                     {"device": {"type": "string", "description": "The computer or console in the user's own words, e.g. desktop or PS4"},
+                      "power": {"type": "string", "enum": ["on", "off"]}}, ["device", "power"]),
+    "device_status": ("device_status", 'Read which computers and game consoles are on, for "is my computer on?" or "is the PS4 still'
+                      ' running?". Changes nothing.', {}, []),
 }
 
 # What she hears when Home Assistant fails, where it isn't about the lists.
@@ -294,6 +306,8 @@ FAILED = {
     "list_inputs": "Home Assistant did not answer properly. The receiver's inputs are unknown.",
     "switch_receiver": "Home Assistant did not answer properly. The receiver may not have switched.",
     "receiver_power": "Home Assistant did not answer properly. The receiver may not have changed.",
+    "device_power": "Home Assistant did not answer properly. It is unknown whether anything was turned on or off.",
+    "device_status": "Home Assistant did not answer properly. It is unknown what is on.",
 }
 
 
@@ -311,7 +325,7 @@ def openapi():
         }}
     return {
         "openapi": "3.1.0",
-        "info": {"title": "GLaDOS todo list", "description": "The user's todo list, and the weather and the receiver at home", "version": "1.0.0"},
+        "info": {"title": "GLaDOS todo list", "description": "The user's todo list, and the weather, the receiver, computers and consoles at home", "version": "1.0.0"},
         "paths": paths,
     }
 

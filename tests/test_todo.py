@@ -49,6 +49,10 @@ class FakeHome:
             return {"service_response": {"message": f"The receiver is now on {body['input']}."}}
         if path == "/api/services/script/glados_receiver_power?return_response":
             return {"service_response": {"message": f"The receiver is now {body['power']}."}}
+        if path == "/api/services/script/glados_device_power?return_response":
+            return {"service_response": {"message": f"The {body['device']} is now {body['power']}."}}
+        if path == "/api/services/script/glados_device_status?return_response":
+            return {"service_response": {"message": "The desktop is on."}}
         action = path.rpartition("/")[2]
         if action == "get_items?return_response":
             return {"service_response": {e: {"items": [dict(i) for i in self.data[e][1]]} for e in body["entity_id"]}}
@@ -169,6 +173,15 @@ class Http(Base):
         status, body = self.call("/switch_receiver", b'{"input": "Tuner"}')
         self.assertEqual(status, 500)
         self.assertIn("may not have switched", body["error"])
+
+    def test_computers(self):
+        self.assertEqual(self.call("/device_status", b"{}"), (200, {"result": "The desktop is on."}))
+        self.assertEqual(self.call("/device_power", b'{"device": "PS4", "power": "off"}'), (200, {"result": "The PS4 is now off."}))
+        self.assertIn("No device was given", self.call("/device_power", b'{"power": "off"}')[1]["result"])
+        self.fake.down = True
+        status, body = self.call("/device_power", b'{"device": "PS4", "power": "off"}')
+        self.assertEqual(status, 500)
+        self.assertIn("unknown whether", body["error"])
 
     def test_home_assistant_is_off(self):
         self.fake.down = True

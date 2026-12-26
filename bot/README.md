@@ -30,7 +30,7 @@ If your user id isn't 1000, set `BOT_UID` and `BOT_GID`.
 ## Good to know
 
 - **She acts with the rights of whoever asks.** No one can make her create an event, or read or write in a channel, that they couldn't themselves. She never pings anyone.
-- **Your todo list** is only for the Discord user ids in `TODO_USERS`. For everyone else she has no such tool. The same people can ask for the weather at your home (everyone can ask about other cities) and switch the receiver's input. What she reads out is posted where you ask, so ask in private if others shouldn't see it. When you update, load the new `glados_weather` script in Home Assistant and rebuild `todo/` before the bot: older versions don't know that others may not hear about your home.
+- **Your todo list** is only for the Discord user ids in `TODO_USERS`. For everyone else she has no such tool. The same people can ask for the weather at your home (everyone can ask about other cities) and switch the receiver's input, and turn computers and consoles on and off. What she reads out is posted where you ask, so ask in private if others shouldn't see it. When you update, load the new `glados_weather` script in Home Assistant and rebuild `todo/` before the bot: older versions don't know that others may not hear about your home.
 - **Calls:** her voice only knows English, so she answers in English there. Hearing is set to English; for Portuguese, set `STT_LANGUAGE=pt` and use a Whisper model whose name doesn't end in `.en`. You can pause after her name: she waits five seconds for the rest. What she hears and says is also posted in the channel she was called from: `VOICE_POST_TRANSCRIPTS=0` stops that.
 - **Language:** in text she answers in English, and in Portuguese only to a message in Portuguese.
 - **Encrypted calls:** Discord encrypts every call end to end, and discord.py can't receive sound. `hearing.py` does that itself. `davey` stays at 0.1.7: discord.py 2.7.1 doesn't work properly with 0.2. If she can't decrypt a call for a while, she leaves and rejoins.
@@ -60,6 +60,6 @@ All optional.
 | `MEME_PERMISSION` | `everyone` | Or `manage_messages`, for `!meme` |
 | `MEME_MAX_SECONDS`, `MEME_MAX_COUNT`, `MEME_COOLDOWN_SECONDS` | `30`, `200`, `60` | |
 | `BRAT_FONT`, `BRAT_BLUR`, `BRAT_SOFTNESS` | | |
-| `TODO_URL`, `TODO_TOKEN`, `TODO_USERS` | | `http://192.168.1.140:8771`, the token from `todo/.env`, and your Discord user id (comma-separated for more people). Without all three she has no todo list, no weather and no receiver |
+| `TODO_URL`, `TODO_TOKEN`, `TODO_USERS` | | `http://192.168.1.140:8771`, the token from `todo/.env`, and your Discord user id (comma-separated for more people). Without all three she has no todo list, no weather, no receiver, and no computers and consoles |
 | `REACTOR_URL`, `REACTOR_TOKEN`, `MINECRAFT_GUILDS` | | The Minecraft service, and the server ids it's linked to |
 | `MINECRAFT_LANGUAGE`, `MINECRAFT_BATCH_SECONDS` | `Brazilian Portuguese`, `5` | |

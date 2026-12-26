@@ -225,9 +225,11 @@ class Permissions(unittest.IsolatedAsyncioTestCase):
                 names = [t["function"]["name"] for t in self.bot.tools_for(guild, member)]
                 self.assertEqual("add_todo" in names, has_it)
                 self.assertEqual("switch_receiver" in names, has_it)
+                self.assertEqual("device_power" in names, has_it)
                 self.assertEqual(names.count("get_weather"), 1)
         self.assertIn("isn't theirs", await self.run_tool(other, "x", "add_todo", item="x"))
         self.assertIn("isn't theirs", await self.run_tool(other, "x", "switch_receiver", input="TV"))
+        self.assertIn("isn't theirs", await self.run_tool(other, "x", "device_power", device="desktop", power="off"))
         self.assertEqual(asked, [])
         await self.run_tool(other, "x", "get_weather", place="Lisbon", away=False)
         await self.run_tool(other, "x", "get_weather")   # nobody else gets the weather at the owner's home

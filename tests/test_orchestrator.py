@@ -568,6 +568,31 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
                                       for c in p["message"].get("tool_calls", [])], [right])
                 self.assertEqual(without._each(off, arguments), [(off, arguments)])
 
+    async def test_computers(self):
+        off, power, status = "intent__HassTurnOff", "script__glados_device_power", "script__glados_device_status"
+        text = {"type": "string"}
+        tools = [{"function": {"name": off, "parameters": {"properties": {"name": text, "domain": {"type": "array"}}}}},
+                 {"function": {"name": power, "parameters": {"properties": {"device": text, "power": text}}}},
+                 {"function": {"name": status, "parameters": {"properties": {}}}}]
+        said = {"role": "user", "content": "Shut down my computer"}
+        asked = [said, toolcalls.as_message([(power, {"device": "Desktop", "power": "off"})]), {"role": "tool", "content": "Should I really?"}]
+        desktop, tv = {"device": "desktop", "power": "off"}, {"name": "Bedroom TV"}
+        for messages, call, right in [
+                ([said], (off, {"name": "desktop"}), (power, desktop)),
+                ([said], (off, tv), (off, tv)),
+                ([said], (off, {"name": "desktop", "domain": ["light"]}), (off, {"name": "desktop", "domain": ["light"]})),
+                ([said], (power, desktop), (power, desktop)),
+                (asked, (power, desktop), (status, {})),   # nobody has said yes
+                (asked, (off, {"name": "desktop"}), (status, {})),
+                (asked, (power, {"device": "PS4", "power": "off"}), (power, {"device": "PS4", "power": "off"})),
+                ([*asked, {"role": "user", "content": "Yes"}], (power, desktop), (power, desktop))]:
+            with self.subTest(call=call, messages=len(messages)):
+                offer = toolcalls.Offer({"tools": tools, "messages": messages})
+                pieces = await self.stream("", offer, call)
+                self.assertEqual([(c["function"]["name"], c["function"]["arguments"]) for p in pieces
+                                  for c in p["message"].get("tool_calls", [])], [right])
+                self.assertEqual(toolcalls.Offer({"tools": tools[:1], "messages": messages})._each(*call), [call])
+
     async def test_asks_again_for_missing_arguments(self):
         off, asked, answer = "intent__HassTurnOff", [], {"name": ["Lamp"]}
 
