@@ -26,6 +26,11 @@ COMPUTER = re.compile(r"(?:the |my )?(?:desktop|computer|pc|workstation|ps ?[34]
 # "Play the movie Dune" is for now, "get the movie Dune" is a request to download it. On Discord a name comes first.
 WATCH = re.compile(r"(?:[^:\n]{1,40}: )?(?:(?:hey|ok|okay|please|glados|can you|could you|will you|let's|lets|i want to|i wanna|i'd like to|we want to)[\s,]+)*"
                    r"(?:play|put on|watch|see|start|resume|continue)\b(?!.*\b(?:request|download)\b)", re.I | re.S)
+ROOM = re.compile(r"You are in area (.+?)(?: \(floor [^\n]*?\))? and all generic commands")   # Home Assistant says this when it knows the room
+AREAS = re.compile(r"^\s*areas: (.+)$", re.M)
+ABOUT_LIGHTS = re.compile(r"\b(?:lights?|lamps?|dark|dim|bright\w*|warm\w*|cool\w*|co[sz]y|white)\b", re.I)
+# "Good night", and leaving the house, are about all of it too.
+WHOLE_HOUSE = re.compile(r"\b(?:all|every\w*|whole|entire|house|home|(?:good ?)?night|bed|sleep\w*|leav\w+|going out|bye|goodbye)\b", re.I)
 NOT_DONE = "I named a tool and did not use it, so nothing has changed. Ask me again."
 
 
@@ -181,12 +186,42 @@ class Offer:
             for call in message.get("tool_calls") or []:
                 function = call.get("function") or {}
                 self.made.append((function.get("name"), function.get("arguments") or {}))
+        self.room = self._room(body, asked)
         self.made_names = {name for name, _ in self.made}
         watch = next((n for n in self.names if n.endswith("watch_show")), None)
         self.watch = watch if watch not in self.made_names and WATCH.match(asked) else None
         play = next((n for n in self.names if n.endswith("play_music")), None)
         song = SONG.fullmatch(asked) if play and not self.made else None
         self.song = (play, {"query": f"{song[1]} on Spotify"}) if song else None   # what to call if she only talks
+
+    @staticmethod
+    def _room(body, asked):
+        """The room whose lights are meant when nobody said all of them. None when that isn't known or not the case."""
+        system = "\n".join(str(m.get("content") or "") for m in body.get("messages") or [] if m.get("role") == "system")
+        here = ROOM.search(system)
+        if not here or not ABOUT_LIGHTS.search(asked):
+            return None
+        areas = {a.strip() for line in AREAS.findall(system) for a in line.split(",")} - {""}
+        named = {a for a in areas if re.search(rf"\b{re.escape(a)}\b", asked, re.I)}
+        # The rooms' names don't count: "the night room" isn't about the night.
+        rest = asked
+        for area in named:
+            rest = re.sub(re.escape(area), " ", rest, flags=re.I)
+        if WHOLE_HOUSE.search(rest) or len(named) > 1:
+            return None
+        return named.pop() if named else here[1]
+
+    def _here(self, name, arguments):
+        """For "kill the lights" she sometimes wants the lights of the whole house off."""
+        tool = name.rpartition("__")[2] if name else None
+        if not self.room or not isinstance(arguments, dict) or tool not in ("HassTurnOn", "HassTurnOff", "HassLightSet"):
+            return name, arguments
+        domain, device = arguments.get("domain") or [], arguments.get("name")
+        everywhere = str(device).lower() == "all" or not device and "light" in domain
+        if not everywhere or arguments.get("area") or arguments.get("floor") or domain and domain != ["light"]:
+            return name, arguments
+        log.info("Not the whole house, only one room: %s %s", name, arguments)
+        return name, {**{k: v for k, v in arguments.items() if k != "name"}, "area": self.room, "domain": ["light"]}
 
     async def settle(self, content):
         """(calls to make, text to show) for a whole answer without real calls."""
@@ -281,6 +316,7 @@ class Offer:
     def _each(self, name, arguments):
         """One call for each device when she lists several in one."""
         arguments = self._fit(name, arguments)
+        name, arguments = self._here(name, arguments)
         name, arguments = self._watch(*self._computer(*self._receiver(name, arguments)))
         several = arguments.get("name") if isinstance(arguments, dict) else None
         if isinstance(several, list) and several and self.types.get(name, {}).get("name") == "string":

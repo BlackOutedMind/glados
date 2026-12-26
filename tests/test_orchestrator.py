@@ -688,6 +688,45 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
         for value in ("warm", "15 or 20", "", 15):
             self.assertEqual(offer._fit("set", {"brightness": value}), {"brightness": value})
 
+    async def test_lights_of_this_room_only(self):
+        off, everything = "intent__HassTurnOff", {"name": "all", "domain": ["light"]}
+        properties = {"name": {"type": "string"}, "area": {"type": "string"}, "domain": {"type": "array"}}
+        here = " and all generic commands like 'turn on the lights' should target this area."
+        house = "- names: Lamp\n  areas: Office\n- names: Strip\n  areas: Night Room, Den\n"
+
+        def offer(asked, system):
+            return toolcalls.Offer({"tools": [{"function": {"name": n, "parameters": {"properties": properties}}} for n in (off, "light__HassLightSet")],
+                                    "messages": [{"role": "system", "content": house + system}, {"role": "user", "content": asked}]})
+
+        def only(area):
+            return {"area": area, "domain": ["light"]}
+
+        for asked, sent, right in [
+            ("Kill the lights.", everything, only("Office")),
+            ("Kill the lights.", {"name": "all"}, only("Office")),
+            ("Kill the lights.", {"domain": ["light"]}, only("Office")),
+            ("Turn off the lights in the den.", everything, only("Den")),
+            ("Night room lights off.", everything, only("Night Room")),
+            ("Lights off in the office and the den.", everything, everything),
+            ("Turn off all the lights.", everything, everything),
+            ("Good night.", everything, everything),
+            ("Goodnight, lights off.", everything, everything),
+            ("I'm leaving the house, lights off.", everything, everything),
+            ("Yes.", everything, everything),
+            ("Kill the lights.", {"name": "Lamp"}, {"name": "Lamp"}),
+            ("Kill the lights.", {"area": "Den", "domain": ["light"]}, only("Den")),
+            ("Turn the lights and the switches off.", {"name": "all", "domain": ["switch"]}, {"name": "all", "domain": ["switch"]}),
+        ]:
+            for place in ("Office", "Office (floor Upstairs)"):
+                with self.subTest(asked, sent=sent, place=place):
+                    pieces = await self.stream("", offer(asked, f"You are in area {place}{here}"), (off, sent))
+                    self.assertEqual([c["function"]["arguments"] for p in pieces for c in p["message"].get("tool_calls", [])], [right])
+        # A direct message on Discord comes from no room, so there it stays the whole house.
+        self.assertEqual(offer("Kill the lights.", "")._each(off, everything), [(off, everything)])
+        warm = {"name": "all", "temperature": 2700}
+        self.assertEqual(offer("Make the lights warmer.", f"You are in area Office{here}")._each("light__HassLightSet", warm),
+                         [("light__HassLightSet", {"temperature": 2700, **only("Office")})])
+
     async def test_ordinary_text_is_not_held_back(self):
         for text in ("Oh. It's you.", "Adding it", "`code` first"):
             self.assertFalse(toolcalls.undecided(text, self.NAMES), text)
