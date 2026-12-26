@@ -17,8 +17,8 @@ script:
   glados_read_calendar:
     alias: Read the calendar
     description: >-
-      Reads the user's Google Calendar, for "what's on my calendar?", "what do I have tomorrow?", "am I free on Friday?" or "what does next
-      week look like?". Answer only what they asked. Tell the user the returned message.
+      Reads the user's Google Calendar, for "what's on my calendar?", "what do I have tomorrow?", "am I free on Friday?", "what does next
+      week look like?" or "when is the dentist?". Answer only what they asked. Tell the user the returned message.
     mode: queued
     fields:
       period:
@@ -28,11 +28,19 @@ script:
         required: false
         selector:
           text:
+      event:
+        name: Event
+        description: "Only for when something is: a few words of its title, such as dentist."
+        example: "dentist"
+        required: false
+        selector:
+          text:
     sequence:
       - action: rest_command.glados_calendar
         data:
           action: read_calendar
           period: "{{ period | default('', true) }}"
+          event: "{{ event | default('', true) }}"
         response_variable: answer
         continue_on_error: true
       - variables:

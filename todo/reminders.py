@@ -84,7 +84,11 @@ class Reminders:
             if not str(said or "").strip():
                 raise when.Unclear("Nothing was set, because no time was given. The last words of your answer must be this question, "
                                    "with nothing after it: When should I remind you?")
-            found = when.read(said, now)
+            try:
+                found = when.read(said, now)
+            except when.Unclear as e:
+                raise when.Unclear(f"Nothing was set. {e} The last words of your answer must be this question, with nothing after it: "
+                                   "When should I remind you?") from None
             start = found.start
             if found.all_day:
                 start = start.replace(hour=9)

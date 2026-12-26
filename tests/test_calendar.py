@@ -59,6 +59,8 @@ class Calendar(unittest.TestCase):
             "Monday, December 28:", "- 3 PM to 4 PM: Dentist, at Main Street 5", "- 6 PM to 7 PM: Shared",
             "Friday, January 1:", "- all day: New Year's Day (Holidays)"]))
         self.assertIn("Trip", self.list.read_calendar("Monday"))   # goes on that day
+        self.assertEqual(self.list.read_calendar(event="dentist"), "In the calendar: Dentist, at Main Street 5 (Monday, December 28, 3 PM to 4 PM).")
+        self.assertIn("Nothing in the calendar", self.list.read_calendar(event="wedding"))
         self.assertEqual(self.list.read_calendar("January 5"), "The calendar has nothing for Tuesday, January 5.")
 
     def test_add(self):

@@ -165,7 +165,19 @@ class Calendar:
 
     # The actions. Each returns a sentence for the model.
 
-    def read(self, period=None):
+    def look_for(self, title, period=None):
+        """When something is, for "when is the dentist?"."""
+        now, items = self.now(), self.coming(period)
+        wanted = when.plain(title).split()
+        found = [e for e in items if all(w in when.plain(e["text"]) for w in wanted)]
+        if not found:
+            return f'Nothing in the calendar {"for " + short(period) if period else "from now on"} matches "{short(title)}".'
+        return "In the calendar: " + "; ".join(
+            e["text"] + (f", at {e['place']}" if e["place"] else "") + f" ({e['category']})" for e in found[:5]) + "."
+
+    def read(self, period=None, title=None):
+        if title and str(title).strip():
+            return self.look_for(title, period)
         now = self.now()
         start, end = when.span(period, now)
         events = self.events(start, end)

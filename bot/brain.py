@@ -117,9 +117,10 @@ CALENDAR_TOOLS = [
     tool("list_reminders", "Read the reminders they have set. For 'what reminders do I have?' or 'quais são meus lembretes?'."),
     tool("cancel_reminder", "Cancel a reminder. For 'cancel the reminder about the oven' or 'delete all my reminders'.", ["about"],
          about=text("A few words of it, or all")),
-    tool("read_calendar", "Read their Google Calendar. For 'what's on my calendar?', 'what do I have tomorrow?', 'am I free on Friday?' or "
-         "'o que tenho na agenda essa semana?'.",
-         period=text("The day or period in their words, such as today, Friday, next week or March. Leave out for the next seven days")),
+    tool("read_calendar", "Read their Google Calendar. For 'what's on my calendar?', 'what do I have tomorrow?', 'am I free on Friday?', "
+         "'when is the dentist?' or 'o que tenho na agenda essa semana?'.",
+         period=text("The day or period in their words, such as today, Friday, next week or March. Leave out for the next seven days"),
+         event=text("Only for when something is: a few words of its title, such as dentist")),
     tool("add_calendar_event", "Add an event or a date to their Google Calendar. For 'put the dentist on my calendar for Tuesday at 3', 'I have "
          "dinner with Ana on Friday at 8' or 'bota o aniversário do Leo dia 3 de março'.", ["title", "when"],
          title=text("Short, such as Dentist or Leo's birthday"),

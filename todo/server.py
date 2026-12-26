@@ -339,8 +339,8 @@ class TodoList:
             raise Problem("Google Calendar isn't connected yet: the user has to sign in once with todo/google_login.py. Nothing was read or changed.")
         return self.calendar
 
-    def read_calendar(self, period=None):
-        return self.need_calendar().read(period)
+    def read_calendar(self, period=None, event=None):
+        return self.need_calendar().read(period, event)
 
     def add_calendar_event(self, title, when=None, until=None, place=None, calendar=None):
         with self.lock:   # the same wish can arrive twice at once
@@ -466,9 +466,10 @@ ACTIONS.update({
     "cancel_reminder": ("cancel_reminder", 'Cancel a reminder, for "cancel the reminder about the oven" or "delete all my reminders".',
                         {"about": {"type": "string", "description": "A few words of it, or all"}}, ["about"]),
     "read_calendar": ("read_calendar", 'Read the user\'s Google Calendar, for "what\'s on my calendar?", "what do I have tomorrow?", "am I free on'
-                      ' Friday?" or "what does next week look like?".',
+                      ' Friday?", "what does next week look like?" or "when is the dentist?".',
                       {"period": {"type": "string", "description": "The day or period in their words, e.g. today, Friday, next week or March."
-                                  " Leave out for the next seven days"}}, []),
+                                  " Leave out for the next seven days"},
+                       "event": {"type": "string", "description": "Only for when something is: a few words of its title, e.g. dentist"}}, []),
     "add_calendar_event": ("add_calendar_event", 'Add an event or a date to the user\'s Google Calendar, for "put the dentist on my calendar for Tuesday at 3",'
                            ' "I have dinner with Ana on Friday at 8" or "add Leo\'s birthday on March 3".',
                            {"title": {"type": "string", "description": "Short, e.g. Dentist or Leo's birthday"},
