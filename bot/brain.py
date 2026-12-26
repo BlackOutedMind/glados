@@ -85,9 +85,27 @@ TODO_TOOLS = [
     tool("get_weather", "Read the weather now and the forecast for the coming days, at their home or in any city. For 'will it rain "
          "tomorrow?' or 'como tá o tempo em Lisboa?'.",
          place=text("Leave out for their home. Only if they named a city: its full English name, such as Lisbon")),
-    tool("list_inputs", "Read which inputs the receiver at their home has and which one is on. For 'what inputs are there?'."),
+    tool("list_inputs", "Read whether the receiver (the AVR, the home theater) at their home is on, its input, and "
+         "which inputs it has. For 'is the AVR on?' or 'what inputs are there?'."),
     tool("switch_receiver", "Switch the input of the receiver (the AVR, the home theater) at their home. For 'switch the receiver to "
          "the PlayStation' or 'muda a entrada pra TV'.", ["input"], input=text("The input in their own words")),
+    tool("receiver_power", "Turn the receiver (the AVR, the home theater) at their home on or off. For 'turn off the AVR' or 'liga o "
+         "receiver'.", ["power"], power=text("on or off", enum=["on", "off"])),
+]
+# In direct messages with the same people, music means the receiver at home, and she can reach the rest of the house.
+HOME_TOOLS = [
+    tool("play_music", "Play music at their home, on the receiver (the AVR, the home theater). For 'play Still Alive', 'play Sirius XM' "
+         "or 'toca uma música'.", query=text("The song, artist or station in their own words. Leave out if they named none"),
+         volume=number("Only if they named one, as in 'play it at 30'")),
+    tool("stop_music", "Stop or pause the music at their home."),
+    tool("now_playing", "Read what is playing at their home. For 'what's playing?' or 'what song is this?'."),
+    tool("set_volume", "Change the volume of the receiver at their home. For 'volume 30', 'louder' or 'mute it'. If it asks whether they "
+         "are sure and they say yes, call it again with the same number.", level=number("The number they said"),
+         change=text("For louder, quieter, mute and unmute. Leave out when they said a number", enum=["up", "down", "mute", "unmute"])),
+    tool("control_home", "Control or ask about the lights and other devices at their home. For 'turn off the bedroom lights', 'couch light "
+         "to 15% and warm' or 'apaga tudo'. Not for music, the receiver, the weather or tasks. Without a room, as in 'lights off', they mean "
+         "the whole house.", ["request"],
+         request=text("Everything they want done, in one full English sentence with the lights or rooms they named")),
 ]
 # For everyone else: any city, but not the owner's home.
 CITY_WEATHER_TOOL = tool("get_weather", "Read the weather in a city now and the forecast for the coming days. For 'what's the weather in "
@@ -104,11 +122,13 @@ INTENTS = {
                             r"\b(?:enquete|votacao|poll|vote)\b"),
     "make_brat": re.compile(_ASK + r"(?:cria|crie|faz|faca|gera|gere|make|create|do)\b.{0,20}\bbrat\b"),
     "play_music": re.compile(_ASK + r"(?:toca|toque|bota|coloca|poe|play|put on)\b.{0,40}\S"),
+    "control_home": re.compile(r"\b(?:turn|switch|dim|set|make|apaga|acende|liga|desliga)\b.{0,40}\b(?:lights?|lamps?|luz|luzes)\b"
+                               r"|\b(?:lights?|lamps?)\b.{0,20}\b(?:on|off)$|\b(?:brighter|dimmer|darker|warmer|cooler)$"),
 }
 # "Play it again" and "play the radio" sound like a wish for a song, but another tool does them.
 ALSO = {"play_music": {"play_radio", "skip_song", "repeat_music", "shuffle_queue", "read_queue", "stop_music", "play_meme"}}
-COMMANDS = {"create_event": "!event", "post_poll": "!poll", "make_brat": "!brat", "play_music": "!play"}
-_BY_NAME = {t["function"]["name"]: t for t in [*TOOLS, MEME_TOOL, MINECRAFT_TOOL]}
+COMMANDS = {"create_event": "!event", "post_poll": "!poll", "make_brat": "!brat", "play_music": "!play", "control_home": "naming the light or room"}
+_BY_NAME = {t["function"]["name"]: t for t in [*HOME_TOOLS, *TOOLS, MEME_TOOL, MINECRAFT_TOOL]}
 
 
 def intent(message):

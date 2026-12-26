@@ -1,4 +1,4 @@
-# Sentences about the music that go straight to the scripts in packages/glados.yaml, without the model.
+# Sentences about the music and the receiver that go straight to the scripts in packages/, without the model.
 # Copy to <Home Assistant config>/custom_sentences/en/. They come before Home Assistant's own.
 language: en
 intents:
@@ -46,6 +46,25 @@ intents:
           - "unmute [it|the music|the sound|[the|my] <receiver>]"
         slots:
           change: "unmute"
+  script__glados_receiver_power:
+    data:
+      - sentences:
+          - "(turn|switch|power) on [the|my] <receiver>"
+          - "(turn|switch|power) [the|my] <receiver> on"
+        slots:
+          power: "on"
+      - sentences:
+          - "(turn|switch|power|shut) off [the|my] <receiver>"
+          - "(turn|switch|power|shut) [the|my] <receiver> (off|down)"
+          - "shut down [the|my] <receiver>"
+        slots:
+          power: "off"
+  script__glados_list_inputs:
+    data:
+      - sentences:
+          - "is [the|my] <receiver> [turned|switched] (on|off) [right now|now]"
+          - "(what is|what's|whats) [the|my] <receiver> [set] (on|to) [right now|now]"
+          - "(what|which) input is [the|my] <receiver> (on|set to|using) [right now|now]"
 expansion_rules:
   receiver: "(avr|a v r|receiver|home theater|home theatre|stereo|speakers)"
   where: "(on|in|at) [the|my] (avr|a v r|receiver|home theater|home theatre|stereo|speakers|living room)"

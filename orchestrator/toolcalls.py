@@ -18,6 +18,7 @@ WRAPPING = re.compile(r"^(?:[\s`*]|<\|?tool_(?:code|call)\|?>|tool_code\b|json\b
 LONGEST_WRAPPING = 40
 NOT_A_KIND = {"intent", "script", "homeassistant", "llm", "assist_satellite"}   # first halves of Home Assistant's tool names that aren't kinds of devices
 AFTER_CALL = re.compile(r"^(?:[\s`;,.:)*]|</?\|?tool_(?:code|call)\|?>)+")
+RECEIVER = re.compile(r"(?:the |my )?(?:avr|a v r|(?:av |a/v )?receiver|home theat(?:er|re)|stereo)", re.I)
 NOT_DONE = "I named a tool and did not use it, so nothing has changed. Ask me again."
 
 
@@ -225,9 +226,22 @@ class Offer:
             fitted["name"] = "all"
         return fitted
 
+    def _receiver(self, name, arguments):
+        """Turning on "the AVR" with Home Assistant's own tool fails, since no device has that name. Our script knows all its names."""
+        script = next((n for n in self.names if n.endswith("glados_receiver_power")), None)
+        power = {"HassTurnOn": "on", "HassTurnOff": "off"}.get(name.rpartition("__")[2]) if name else None
+        if script and power and isinstance(arguments, dict) and "light" not in (arguments.get("domain") or []):
+            device = str(arguments.get("name") or "").strip()
+            # For "I'm done with the home theater, turn it off" she once wanted everything off that is a TV, a speaker or a receiver.
+            everything = device.lower() in ("", "all") and "receiver" in (arguments.get("device_class") or [])
+            if everything or RECEIVER.fullmatch(device):
+                return script, {"power": power}
+        return name, arguments
+
     def _each(self, name, arguments):
         """One call for each device when she lists several in one."""
         arguments = self._fit(name, arguments)
+        name, arguments = self._receiver(name, arguments)
         several = arguments.get("name") if isinstance(arguments, dict) else None
         if isinstance(several, list) and several and self.types.get(name, {}).get("name") == "string":
             return [(name, {**arguments, "name": one}) for one in several]
