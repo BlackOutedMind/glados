@@ -22,11 +22,12 @@ NUMBERS = {w: str(n) for n, w in enumerate("zero one two three four five six sev
 ANYTHING = {"", "something", "anything", "tv", "jellyfin", "it", "some", "one"}   # no title at all
 
 
-NOT_FOUND = ""   # added when the library lacks a title, for a tool that can request it
-
-
 class Unclear(Exception):
     """Something the user has to clear up or repair. Its text goes back to the model."""
+
+
+class NotFound(Unclear):
+    """The title isn't in the library."""
 
 
 def plain(title):
@@ -85,7 +86,7 @@ def choose(items, title, kind=None):
     if len(found) > 1:
         found = [i for i in found if i["Type"] == (kind or "Series")] or found
     if not found:
-        raise Unclear(f'Jellyfin has nothing called "{title}". Nothing was changed.{NOT_FOUND}')
+        raise NotFound(f'Jellyfin has nothing called "{title}". Nothing was changed.')
     if len(found) > 1:
         # Two of the same name differ by their year.
         names = [i["Name"] for i in found]

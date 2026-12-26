@@ -1,0 +1,69 @@
+# Lets Assist request movies and shows in Jellyseerr through todo/server.py, which finds the title and asks when several fit.
+# Copy to <Home Assistant config>/packages/. See homeassistant/README.md.
+#
+# Needs in secrets.yaml:   glados_todo_auth: "Bearer <TODO_TOKEN from todo/.env>"   (the same one as for the to-do lists)
+
+rest_command:
+  glados_request_media:
+    url: "http://192.168.1.140:8771/request_media"
+    method: post
+    headers:
+      Authorization: !secret glados_todo_auth
+    content_type: "application/json"
+    payload: "{{ {'title': title | string, 'kind': kind | string, 'year': year | string, 'seasons': seasons | string} | to_json }}"
+    timeout: 60
+
+script:
+  glados_request_media:
+    alias: Request a movie or show
+    description: >-
+      Requests a movie or show that isn't in the library yet, so that it gets downloaded, for "request Severance", "get the movie Dune" or
+      "download season 2 of Fargo". Also tells whether it is already there or requested. Not for playing something. Tell the user the
+      returned message.
+    mode: queued
+    fields:
+      title:
+        name: Title
+        description: Only the title, such as Dune.
+        example: Dune
+        required: true
+        selector:
+          text:
+      kind:
+        name: Kind
+        description: Leave out unless they said movie or show.
+        example: movie
+        required: false
+        selector:
+          select:
+            options: ["movie", "show"]
+      year:
+        name: Year
+        description: Leave out unless they said it, such as 1984.
+        example: "1984"
+        required: false
+        selector:
+          text:
+      seasons:
+        name: Seasons
+        description: "Leave out unless they said which: all, latest, or numbers, such as 2 or 1-3."
+        example: "2"
+        required: false
+        selector:
+          text:
+    sequence:
+      - action: rest_command.glados_request_media
+        data:
+          title: "{{ title | default('', true) }}"
+          kind: "{{ kind | default('', true) }}"
+          year: "{{ year | default('', true) }}"
+          seasons: "{{ seasons | default('', true) }}"
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          content: "{{ (answer | default({})).get('content') or {} }}"
+          result:
+            message: >-
+              {{ content.get('result') or content.get('error') or 'The request service does not answer. The request may not have gone through.' }}
+      - stop: Done
+        response_variable: result

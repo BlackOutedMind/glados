@@ -13,7 +13,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "todo"))   # server.py imports overview.py and watch.py
+sys.path.insert(0, str(ROOT / "todo"))   # server.py imports the files beside it
 spec = importlib.util.spec_from_file_location("todo_server", ROOT / "todo" / "server.py")
 todo = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(todo)
@@ -194,6 +194,36 @@ class Http(Base):
             status, body = self.call("/check_servers", b"{}")
         self.assertEqual(status, 500)
         self.assertIn("servers is unknown", body["error"])
+
+    def test_requests_need_their_settings(self):
+        status, body = self.call("/request_media", b'{"title": "Dune"}')
+        self.assertEqual(status, 200)
+        self.assertIn("aren't set up", body["result"])
+
+    def test_request_media(self):
+        class Fake:
+            def request(self, *args):
+                return str(args)
+
+        self.list.jellyseerr = Fake()
+        self.assertEqual(self.call("/request_media", b'{"title": " Fargo ", "kind": "show", "year": "", "seasons": 2}')[1]["result"],
+                         "('Fargo', 'show', None, 2)")
+        self.assertIn("No title", self.call("/request_media", b"{}")[1]["result"])
+        self.list.jellyseerr = todo.Jellyseerr("http://127.0.0.1:9", "x")
+        status, body = self.call("/request_media", b'{"title": "Dune"}')
+        self.assertEqual(status, 500)
+        self.assertIn("may not have gone through", body["error"])
+
+    def test_watch_show(self):
+        def watch(*asked):
+            raise todo.watch.NotFound(f"Jellyfin has nothing called {asked[0]}.")
+
+        self.list.cinema.watch = watch
+        self.assertEqual(self.call("/watch_show", b'{"show": "Dark"}'), (200, {"result": "Jellyfin has nothing called Dark."}))
+        self.list.jellyseerr = object()
+        self.assertTrue(self.call("/watch_show", b'{"show": "Dark"}')[1]["result"].endswith("Should I request it?"))
+        self.list.cinema.watch = lambda *asked: f"Now playing: {asked}"
+        self.assertEqual(self.call("/watch_show", b'{"show": "Dark", "season": 2}')[1]["result"], "Now playing: ('Dark', 2, None)")
 
     def test_control_home(self):
         ask = lambda: self.call("/control_home", b'{"request": "Lights off", "conversation": "discord-7"}')   # noqa: E731

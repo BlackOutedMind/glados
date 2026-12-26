@@ -11,9 +11,9 @@ A sarcastic assistant for a homelab: chat, voice, a Discord bot, music, a todo l
 | [`openwebui/`](openwebui/README.md) | management script | Her personality, tools and speech settings for Open WebUI |
 | [`bot/`](bot/README.md) | management server | Discord: talk, calls, game nights, memes, and Grafana's critical alerts |
 | [`music/`](music/README.md) | Tesla P4 VM | Music from the library, Spotify and the radio |
-| [`todo/`](todo/README.md) | Tesla P4 VM | Your Home Assistant to-do lists, the weather, the receiver, shows on the Fire TV, computers and consoles, and how the servers are doing, for chat and Discord |
+| [`todo/`](todo/README.md) | Tesla P4 VM | Your Home Assistant to-do lists, the weather, the receiver, shows on the Fire TV, computers and consoles, how the servers are doing, and movie and show requests, for chat and Discord |
 | [`grafana/`](grafana/README.md) | management script | Critical alerts for her to pass on, and her view of the servers |
-| [`homeassistant/`](homeassistant/README.md) | Home Assistant | Voice assistant, with scripts for music, tasks, the weather, the receiver, shows, computers, consoles and servers |
+| [`homeassistant/`](homeassistant/README.md) | Home Assistant | Voice assistant, with scripts for music, tasks, the weather, the receiver, shows, computers, consoles, servers, and movie and show requests |
 | [`caddy/`](caddy/README.md) | management server | HTTPS at home, for the microphone |
 | [`hosts/desktop/`](hosts/desktop) | desktop | Notices when you use the desktop, so she leaves its GPU alone |
 | [`persona/`](persona) | | Her prompts |

@@ -114,8 +114,14 @@ HOME_TOOLS = [
     tool("set_volume", "Change the volume of the receiver at their home. For 'volume 30', 'louder' or 'mute it'. If it asks whether they "
          "are sure and they say yes, call it again with the same number.", level=number("The number they said"),
          change=text("For louder, quieter, mute and unmute. Leave out when they said a number", enum=["up", "down", "mute", "unmute"])),
+    tool("request_media", "Request a movie or show that isn't in their library yet, so that it gets downloaded. For 'request Severance', "
+         "'download season 2 of Fargo' or 'pede o filme Duna'. Also tells whether it is already there or requested. If it asks which one, "
+         "name them all its options with the years, and call it again with their answer. Tell them the title and year it returns.", ["title"],
+         title=text("Only the title, such as Dune"), kind=text("Leave out unless they said movie or show", enum=["movie", "show"]),
+         year=text("Leave out unless they said it, such as 1984"),
+         seasons=text("Leave out unless they said which: all, latest, or numbers such as 2 or 1-3")),
     tool("control_home", "Control or ask about the lights and other devices at their home. For 'turn off the bedroom lights', 'couch light "
-         "to 15% and warm' or 'apaga tudo'. Not for music, the receiver, computers, consoles, the weather or tasks. Without a room, as in 'lights off', they mean "
+         "to 15% and warm' or 'apaga tudo'. Not for music, the receiver, computers, consoles, the weather, tasks or requesting movies. Without a room, as in 'lights off', they mean "
          "the whole house.", ["request"],
          request=text("Everything they want done, in one full English sentence with the lights or rooms they named")),
 ]

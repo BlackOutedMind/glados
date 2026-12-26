@@ -1,6 +1,6 @@
 # Home Assistant
 
-Makes her the voice assistant, and gives her the to-do lists, music, the weather forecast, the receiver, shows on a Fire TV, and power for computers and consoles. Tested with Home Assistant 2026.12.2.
+Makes her the voice assistant, and gives her the to-do lists, music, the weather forecast, the receiver, shows on a Fire TV, power for computers and consoles, and requests for movies and shows. Tested with Home Assistant 2026.12.2.
 
 ## Voice and chat
 
@@ -94,6 +94,16 @@ Opens Jellyfin on a Fire TV and starts what you name, with the receiver on the r
 
 `prompt.md` has one line about the servers. Leave it out if you don't set this up.
 
+## Movies and shows
+
+"Request Severance" searches Jellyseerr and requests it. Set up the requests in [`todo/`](../todo/README.md#movies-and-shows) first.
+
+1. Copy `packages/glados_requests.yaml` to the `packages` folder (steps 1 and 2 under Music). It uses the same `glados_todo_auth` in `secrets.yaml` as the todo list.
+2. Check the configuration, and restart Home Assistant.
+3. Under Settings > Voice assistants > Expose, expose the script **Request a movie or show**.
+
+`prompt.md` has one line about this. Leave it out if you don't set this up.
+
 ## Critical alerts
 
 She says Grafana's critical alerts out loud between 9:00 and 22:00, on the first phone that is online. Set up the alerts in [`bot/`](../bot/README.md#grafana-alerts) first.
@@ -116,7 +126,7 @@ She turns the desktop, a PlayStation 4 and a PS3 on and off, and says which are 
 |---|---|---|
 | Desktop | Wake on LAN, over the network cable | Shuts down over SSH, with a key that can do nothing else |
 | PlayStation 4 | Only from rest mode | Goes to rest mode |
-| PS3 with webMAN MOD | Only with a startup script that works for your model | Shuts down |
+| PS3 with webMAN MOD | Only with PEX or DEX firmware, over Wake on LAN | Shuts down |
 | PS3 without it | No | No |
 
 **The desktop**
@@ -137,13 +147,15 @@ She turns the desktop, a PlayStation 4 and a PS3 on and off, and says which are 
 
 **The PS3**
 
-This needs custom firmware or PS3HEN with webMAN MOD, and the [PlayStation 3 integration](https://github.com/SDR3078/ps3-home-assistant). Turning it off works with that alone. To turn it on, its setup asks for a script of yours: Wake on LAN for consoles whose firmware has it (PEX, DEX), or for a slim or super slim with "Control for HDMI" on, one that switches the TV or receiver to its input. Without a script, she says that she can't start it.
+This needs custom firmware or PS3HEN with webMAN MOD, and the [PlayStation 3 integration](https://github.com/SDR3078/ps3-home-assistant). Turning it off works with that alone. The wake signal needs PEX or DEX firmware, where **Wake On LAN** is in the debug settings, and the console in standby (red light). Its fan may then keep running in standby. The integration's own setup can stay without a startup script: the package has one.
+
+If it wakes after you turn it off with the controller, but not after she did, update webMAN MOD: older versions shut down in a way that loses the wake signal.
 
 **Then**
 
 1. Copy `packages/glados_power.yaml` to the `packages` folder (steps 1 and 2 under Music). Your devices and what you call them are in it. Remove what you don't have.
 2. Check the configuration, and restart Home Assistant. It has to run with Docker's host network, or the wake signal doesn't leave the container.
-3. Under Settings > Voice assistants > Expose, expose the scripts **Computer and console power** and **Computers and consoles**. Don't expose `switch.glados_desktop`, the PlayStations or **GLaDOS power signal**, or she can skip the question.
+3. Under Settings > Voice assistants > Expose, expose the scripts **Computer and console power** and **Computers and consoles**. Don't expose `switch.glados_desktop`, the PlayStations or **GLaDOS power signal** and **GLaDOS PS3 wake signal**, or she can skip the question.
 
 `prompt.md` has two lines about this. Leave them out if you don't set this up. Chat and Discord use the same scripts through `todo/`. The servers aren't in the list, because she runs on them.
 

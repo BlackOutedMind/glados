@@ -5,6 +5,7 @@
 # The devices are in the "devices" list of glados_device_power. To add one, give it:
 #   words    what you call it. Every word you say has to be in one of these, and more than one device that fits is a question for you.
 #   entity   something in Home Assistant that is on or off and can be turned on
+#   start    a script that turns it on. Without one, the entity itself is turned on.
 #   shutdown a shell_command that turns it off. Without one, the entity itself is turned off.
 #   confirm  whether she asks before turning it off
 # The servers she runs on are left out on purpose. She couldn't turn them on again.
@@ -22,6 +23,9 @@ shell_command:
   glados_desktop_off: >-
     ssh -i /config/.ssh/glados_power -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new
     -o UserKnownHostsFile=/config/.ssh/glados_known_hosts glados-power@192.168.1.90 poweroff
+
+# For the PS3's wake signal below.
+wake_on_lan:
 
 # What she last asked about, as "desktop 1766700000". Kept here and not left to the model, which could claim that somebody said yes.
 input_text:
@@ -67,6 +71,7 @@ script:
             PS3:
               words: [playstation, "3", three]
               entity: "{{ integration_entities('ps3') | select('match', 'media_player\\.') | first | default('') }}"
+              start: script.glados_ps3_wake
               confirm: true
       - variables:
           asked: "{{ device | default('', true) | string | trim }}"
@@ -90,7 +95,7 @@ script:
           # Every key is always there, so that the steps below need no checks.
           chosen: >-
             {%- set d = devices[name] if name else {} -%}
-            {{ {'entity': d.entity | default(''), 'shutdown': d.shutdown | default(''), 'confirm': d.confirm | default(true)} }}
+            {{ {'entity': d.entity | default(''), 'start': d.start | default(''), 'shutdown': d.shutdown | default(''), 'confirm': d.confirm | default(true)} }}
           state: "{{ states(chosen.entity) if name and chosen.entity else 'missing' }}"
           problem: >-
             {%- if found | length > 1 -%}
@@ -105,7 +110,7 @@ script:
               The {{ name }} does not answer, so it is probably already off, or not on the network. Nothing was changed.
             {%- elif state != 'unknown' and (state == 'off') == (wanted == 'end') -%}
               The {{ name }} is already {{ 'off' if wanted == 'end' else 'on' }}.
-            {%- elif wanted == 'start' and chosen.entity.startswith('media_player.') and not (state_attr(chosen.entity, 'supported_features') | int(0)) // 128 % 2 -%}
+            {%- elif wanted == 'start' and not chosen.start and chosen.entity.startswith('media_player.') and not (state_attr(chosen.entity, 'supported_features') | int(0)) // 128 % 2 -%}
               The {{ name }} can be turned off from here, but not on, because Home Assistant has no way to start it. Nothing was changed.
             {%- endif -%}
       - &stop_on_problem
@@ -157,7 +162,7 @@ script:
               entity_id: script.glados_power_send
             data:
               variables:
-                entity: "{{ chosen.entity }}"
+                entity: "{{ chosen.start if wanted == 'start' and chosen.start else chosen.entity }}"
                 action: "{{ 'turn_on' if wanted == 'start' else 'turn_off' }}"
       # A computer needs up to a minute to start. That is too long to keep somebody waiting for an answer.
       - if: "{{ answer.returncode == 0 }}"
@@ -196,6 +201,20 @@ script:
       - action: "homeassistant.{{ action }}"
         target:
           entity_id: "{{ entity }}"
+
+  # Wakes the PS3. Needs PEX or DEX firmware with "Wake On LAN" on in its debug settings. Its integration knows the address.
+  glados_ps3_wake:
+    alias: GLaDOS PS3 wake signal
+    mode: single
+    sequence:
+      - variables:
+          console: "{{ integration_entities('ps3') | select('match', 'media_player\\.') | first | default('') }}"
+          address: "{{ (device_attr(console, 'identifiers') | list | first)[1] if console else '' }}"
+      - condition: "{{ address != '' }}"
+      - action: wake_on_lan.send_magic_packet
+        data:
+          mac: "{{ address }}"
+          broadcast_address: 192.168.1.255
 
   glados_device_status:
     alias: Computers and consoles

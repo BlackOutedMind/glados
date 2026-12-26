@@ -65,6 +65,22 @@ More settings in `.env`, if she needs them: `JELLYFIN_URL` (http://192.168.1.140
 
 Run `grafana/apply.py`, which prints the line `GRAFANA_TOKEN=...` for `.env`, then `docker compose up -d --build`. The token can only look. Set `GRAFANA_URL` if it isn't `http://192.168.1.110:3000`, and `IGNORE_SERVICES` to the names of services that may be down. For voice, see Servers in `homeassistant/README.md`.
 
+### Movies and shows
+
+She can request a movie or show for Jellyfin in Jellyseerr (or Seerr, its new name). Add to `.env`, then `docker compose up -d --build`:
+
+```bash
+JELLYSEERR_URL=http://<host>:5055
+JELLYSEERR_KEY=<the API key from Jellyseerr's Settings > General>
+JELLYSEERR_USER=<optional, the number of a Jellyseerr user>
+```
+
+- The key has full control of Jellyseerr. Without `JELLYSEERR_USER`, requests are the first administrator's, so they are **approved at once** and start downloading. With the number of a user who has no auto-approve, they wait for your approval. The number is at the end of the address of that user's page in Jellyseerr.
+- If several titles fit, such as Dune (1984) and Dune (2021), she asks which one. If one is far better known than the others, she takes it, and says its title and year.
+- A show means all its seasons that are still missing, without the specials. For more than 5, she asks first. "Season 2", "seasons 1 to 3" and "the latest season" work too.
+- If it's already in the library or already requested, she says so, and requests nothing. She never requests 4K.
+- She can't cancel a request. Do that in Jellyseerr.
+
 ## Good to know
 
 - `list_inputs`, `switch_receiver` and `receiver_power` use the scripts under Receiver in `homeassistant/README.md`. Without them she says that the inputs are unknown.
@@ -75,5 +91,6 @@ Run `grafana/apply.py`, which prints the line `GRAFANA_TOKEN=...` for `.env`, th
 - Every to-do list in Home Assistant is a category here, a shopping list too.
 - Only Open WebUI admins can use the lists until you give others access to the "GLaDOS todo list" connection in the admin settings.
 - Gemma sometimes writes the call out as text (`add_todo{...}`) and claims it's done. The orchestrator turns that into a real call, so connect Open WebUI through it. Keep `temperature` low in `openwebui/chat.toml` too: at 1.0 she skipped half the calls.
+- `request_media` only needs Jellyseerr, not Home Assistant. Without its settings she says that requests aren't set up.
 - `control_home` is only for the Discord bot. It passes a request to her voice assistant in Home Assistant, which can use everything you exposed to Assist. If you have several assistants and none, or more than one, has GLaDOS in its name, set `HA_AGENT` to the right one, such as `conversation.glados`.
 - Other settings in `.env`: `TODO_PORT` (8771), `TODO_DEFAULT_CATEGORY` (Home) and `HA_AGENT`. If you change the port, change `url` in `openwebui/chat.toml` too.
