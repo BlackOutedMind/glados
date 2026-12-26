@@ -54,7 +54,8 @@ def build_rule(rule, datasource, ignore=()):
 def with_route(tree):
     """The notification policies with hers first. "continue" lets the alerts go on to whoever got them before."""
     others = [r for r in tree.get("routes") or [] if r.get("receiver") != NAME]
-    return {**tree, "routes": [{"receiver": NAME, "object_matchers": MATCH, "continue": True, "group_by": ["alertname"],
+    return {**tree, "routes": [{"receiver": NAME, "object_matchers": MATCH, "continue": True,
+                                "group_by": ["grafana_folder"],   # one message when much fails at once
                                 "group_wait": "30s", "group_interval": "5m", "repeat_interval": "4h"}, *others]}
 
 

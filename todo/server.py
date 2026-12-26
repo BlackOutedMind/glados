@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""GLaDOS's todo list, weather, receiver and server overview: a small HTTP service in front of Home Assistant.
+"""GLaDOS's todo list, weather, receiver, computers, consoles and server overview: a small HTTP service in front of Home Assistant.
 
 Open WebUI reads /openapi.json and offers the actions to her as tools; the
 Discord bot calls the same ones. Every category is a list in Home Assistant, so
 its app, dashboards and voice assistant show the same tasks. The forecast and the
-receiver's inputs come from the scripts in homeassistant/packages/ that the voice
-assistant uses too. How the servers are doing comes from Grafana, see overview.py.
+receiver, computers and consoles go through the scripts in homeassistant/packages/
+that the voice assistant uses too. How the servers are doing comes from Grafana, see overview.py.
 
 Needs TODO_TOKEN, HA_URL and HA_TOKEN, and GRAFANA_URL and GRAFANA_TOKEN for the overview. Python 3.11+, standard library only.
   server.py                   run the service
@@ -30,6 +30,9 @@ DONE = "Done"
 MAX_TEXT = 200
 HEADING = re.compile(r"^##\s+(.+?)\s*#*\s*$")
 ITEM = re.compile(r"^[-*+] \[([ xX])\]\s+(.*?)\s*$")
+
+
+COMPUTER = re.compile(r"\b(computers?|pc|desktop|workstation|ps ?[345]|play ?station)\b", re.I)
 
 
 class Problem(Exception):
@@ -244,7 +247,16 @@ class TodoList:
             raise Problem("The server overview is not set up yet: todo/.env needs a GRAFANA_TOKEN. The state of the servers is unknown.")
         return self.servers.overview()
 
+    def device_power(self, device, power):
+        return self.home.script("glados_device_power", timeout=60, device=tidy(device, "device"), power=tidy(power, "power"))
+
+    def device_status(self):
+        return self.home.script("glados_device_status", timeout=30)
+
     def control_home(self, request, conversation=None):
+        # device_power asks a person before it shuts a computer down. Between two of her, one could answer the other.
+        if COMPUTER.search(request or "") and not re.search(r"\b(lamps?|lights?)\b", request, re.I):
+            raise Problem("Nothing was changed. Computers and consoles go through device_power and device_status.")
         return self.home.converse(tidy(request, "request"), conversation or "glados-discord")
 
 
@@ -318,6 +330,12 @@ ACTIONS = {
                        {"power": {"type": "string", "enum": ["on", "off"]}}, ["power"]),
     "check_servers": ("check_servers", 'Read how the user\'s servers and services are doing, from Grafana: alerts, what is down, disks and'
                       ' memory, for "how are my servers?", "is anything down?", "give me the Grafana overview" or "is a disk full?".', {}, []),
+    "device_power": ("device_power", 'Turn a computer or a game console on or off, for "turn on my computer", "shut down the desktop" or'
+                     ' "turn off the PS4". Not for lights, TVs or the receiver.',
+                     {"device": {"type": "string", "description": "The computer or console in the user's own words, e.g. desktop or PS4"},
+                      "power": {"type": "string", "enum": ["on", "off"]}}, ["device", "power"]),
+    "device_status": ("device_status", 'Read which computers and game consoles are on, for "is my computer on?" or "is the PS4 still'
+                      ' running?". Changes nothing.', {}, []),
 }
 
 # Only for the Discord bot, so not in openapi(): Open WebUI has no need to ask her to ask herself.
@@ -331,6 +349,8 @@ FAILED = {
     "switch_receiver": "Home Assistant did not answer properly. The receiver may not have switched.",
     "check_servers": "Grafana did not answer properly. The state of the servers is unknown.",
     "receiver_power": "Home Assistant did not answer properly. The receiver may not have changed.",
+    "device_power": "Home Assistant did not answer properly. It is unknown whether anything was turned on or off.",
+    "device_status": "Home Assistant did not answer properly. It is unknown what is on.",
 }
 
 
@@ -348,7 +368,7 @@ def openapi():
         }}
     return {
         "openapi": "3.1.0",
-        "info": {"title": "GLaDOS todo list", "description": "The user's todo list, the weather and the receiver at home, and the servers", "version": "1.0.0"},
+        "info": {"title": "GLaDOS todo list", "description": "The user's todo list, and the weather, the receiver, computers and consoles at home, and how the servers are doing", "version": "1.0.0"},
         "paths": paths,
     }
 
