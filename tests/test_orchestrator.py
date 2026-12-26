@@ -219,6 +219,25 @@ class Speech(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((kinds.count("audio-start"), kinds.count("audio-stop"), kinds[-1]), (0, 1, "audio-stop"))
         self.assertAlmostEqual(frames, 2 * 4410 + 0.3 * 44100, delta=5)
 
+    async def test_the_newest_answer_goes_first(self):
+        voice = FakeVoice(delay=0.2)
+        addresses = [await voice.start(self)]
+        old = await self.wyoming(speech.TtsServer, addresses, Synthesize(text="The first old one. The second old one. The third old one.").event())
+        await asyncio.sleep(0.1)
+        new = await self.wyoming(speech.TtsServer, addresses, Synthesize(text="The first new one. The second new one.").event())
+        for client in (new, old):
+            while not AudioStop.is_type((await asyncio.wait_for(client.read_event(), 3)).type):
+                pass
+        self.assertEqual([t.split()[-2] for t in voice.texts], ["old", "new", "new", "old", "old"])
+        # One that hangs up doesn't block the others.
+        gone = await self.wyoming(speech.TtsServer, addresses, SynthesizeStart().event(), SynthesizeChunk(text="This never ends. ").event())
+        await asyncio.wait_for(gone.read_event(), 3)
+        old = await self.wyoming(speech.TtsServer, addresses, Synthesize(text="An old one again.").event())
+        await gone.disconnect()
+        while not AudioStop.is_type((await asyncio.wait_for(old.read_event(), 3)).type):
+            pass
+        self.assertEqual(speech.newest.answers, [])
+
     def test_pieces(self):
         text = "1. Buy the milk. Yes! Then:\n```\nprint(1). Now go on.\n\nx\n```\nDone with that. Bye"
         whole = speech.Pieces()

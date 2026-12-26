@@ -323,6 +323,34 @@ def your_turn(rate, width, channels):
     return struct.pack(f"<{len(samples) * channels}h", *(s for s in samples for _ in range(channels)))
 
 
+class NewestFirst:
+    """Lets the newest answer be spoken before the rest of an older one.
+
+    When somebody calls her again before she is done, nobody hears the old answer any more,
+    but Home Assistant still asks for all of it. A long one would hold up the new one.
+    """
+
+    def __init__(self):
+        self.answers, self.changed = [], asyncio.Event()
+
+    def begin(self, answer):
+        self.end(answer)
+        self.answers.append(answer)
+
+    def end(self, answer):
+        if answer in self.answers:
+            self.answers.remove(answer)
+            self.changed.set()
+
+    async def turn(self, answer):
+        while self.answers and self.answers[-1] is not answer:
+            self.changed.clear()
+            await self.changed.wait()
+
+
+newest = NewestFirst()
+
+
 class TtsServer(AsyncEventHandler):
     """Speaks a whole text, or one that Home Assistant passes on while she is still thinking of the rest."""
 
@@ -334,6 +362,9 @@ class TtsServer(AsyncEventHandler):
 
     def begin(self, voice):
         self.style, self.said, self.converter = voice and voice.name, "", None
+
+    async def disconnect(self):
+        newest.end(self)
 
     async def handle_event(self, event):
         try:
@@ -359,12 +390,16 @@ class TtsServer(AsyncEventHandler):
             # Home Assistant keeps every sound it gets for a sentence and plays it again the next time.
             # An error is the only thing it doesn't keep, so no silence here.
             log.warning("Voice offline: %s", e)
+            newest.end(self)
             await self.write_event(Error(text=str(e), code="voice-offline").event())
             return False
         return True
 
     async def say(self, pieces):
         for piece in pieces:
+            if not self.said:
+                newest.begin(self)
+            await newest.turn(self)
             await self.play(*await say_sentence(self.addresses(), piece, self.style))
             self.said = piece
 
@@ -382,6 +417,7 @@ class TtsServer(AsyncEventHandler):
             await self.play(AudioStart(rate=22050, width=2, channels=1), b"\0\0" * 2205)
         elif self.said.endswith("?"):   # as Home Assistant decides whether to listen on
             await self.play(self.format, your_turn(self.format.rate, self.format.width, self.format.channels))
+        newest.end(self)
         await self.write_event(AudioStop().event())
 
 
