@@ -92,6 +92,7 @@ class Music:
             float(get("AVR_WAKE_SECONDS", "25")), int(get("VOLUME_MAX", "60")), int(get("VOLUME_JUMP", "20")),
             int(get("VOLUME_STEP", "5")))
         self.scanning = asyncio.Lock()
+        self.starting = {}        # music that is about to play at home: what was asked for
 
     def link(self, path):
         """A web address for one file, impossible to guess, that stops working by itself."""
@@ -155,7 +156,33 @@ class Music:
         source, volume = wish.source or named.source, wish.volume if volume is None else volume
         if not wish.query and self.home.just_stopped:
             raise PlayerError("The music was only just stopped, so nothing was started again.")
-        answer = await self.start(wish.query, source, device, whole)
+        self.home.expect_music()
+        task = asyncio.ensure_future(self.start_at(wish.query, source, device, whole, volume))
+        self.starting[task] = wish.query
+        try:
+            return await task
+        except asyncio.CancelledError:
+            if asyncio.current_task().cancelling():
+                raise
+            raise PlayerError("They asked to stop, so it was not started.") from None
+        finally:
+            self.starting.pop(task, None)
+
+    async def stop_at_home(self):
+        """Two microphones can hear one person, so a stop also ends what is only just starting."""
+        for task in list(self.starting):
+            task.cancel()
+        return await self.home.stop()
+
+    def stopped_elsewhere(self):
+        """Someone stopped the music in a Discord call. The microphone at home may have heard half of it, as "the music"."""
+        self.home.stopped_at = time.monotonic()
+        for task, query in list(self.starting.items()):
+            if not query:
+                task.cancel()
+
+    async def start_at(self, query, source, device, track, volume):
+        answer = await self.start(query, source, device, track)
         if volume is not None and not device:
             try:
                 answer["message"] += " " + await self.home.volume(volume)
@@ -300,7 +327,7 @@ async def what_plays(music):
 
 async def stop_playing(music):
     async def run():
-        stopped = await music.home.stop()
+        stopped = await music.stop_at_home()
         message = f"Stopped {' and '.join(stopped)}." if stopped else "Nothing was playing."
         return {"action": "stop", "title": "", "message": message}
 
@@ -319,6 +346,11 @@ async def radio(request):
 
 async def stop(request):
     return web.json_response(await stop_playing(request.app[MUSIC]))
+
+
+async def stopped(request):
+    request.app[MUSIC].stopped_elsewhere()
+    return web.json_response({"ok": True})
 
 
 async def volume(request):
@@ -384,6 +416,7 @@ def make_app(music):
     app.router.add_post("/play", play)
     app.router.add_post("/radio", radio)
     app.router.add_post("/stop", stop)
+    app.router.add_post("/stopped", stopped)
     app.router.add_post("/volume", volume)
     app.router.add_post("/playing", playing)
     app.router.add_post("/rescan", rescan)

@@ -553,6 +553,23 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
             for calls in (whole["tool_calls"], [c for p in pieces for c in p["message"].get("tool_calls", [])]):
                 self.assertEqual([(c["function"]["name"], c["function"]["arguments"]) for c in calls], [right])
 
+    async def test_song_that_sounds_like_a_remark(self):
+        play = "script__glados_play_music"
+        tools = [{"function": {"name": play, "parameters": {"properties": {"query": {"type": "string"}}}}}]
+        for asked, query in {"I like the way you kiss me from Spotify.": "I like the way you kiss me on Spotify", "Creep on Spotify": "Creep on Spotify",
+                             "What's playing on Spotify?": None, "I like the way you talk": None, "Stop the music on Spotify": None,
+                             "Is there jazz on Spotify": None, "I love music on Spotify": None}.items():
+            for text in ("How sentimental. I don't care.", f'{play} "Creep" on Spotify'):   # both are Gemma's own
+                with self.subTest(asked, text=text):
+                    offer = toolcalls.Offer({"tools": tools, "messages": [{"role": "user", "content": asked}]})
+                    pieces = await self.stream(text, offer)
+                    self.assertEqual([c["function"]["arguments"] for p in pieces for c in p["message"].get("tool_calls", [])], [{"query": query}] if query else [])
+                    if query:
+                        self.assertEqual("".join(p["message"]["content"] for p in pieces), "")
+        # After the call she may talk.
+        done = [{"role": "user", "content": "Creep on Spotify"}, toolcalls.as_message([(play, {"query": "Creep"})]), {"role": "tool", "content": "Playing."}]
+        self.assertIsNone(toolcalls.Offer({"tools": tools, "messages": done}).song)
+
     async def test_receiver_by_any_name(self):
         off, script = "intent__HassTurnOff", "script__glados_receiver_power"
         tools = [{"function": {"name": off, "parameters": {"properties": {"name": {"type": "string"}, "domain": {"type": "array"}}}}},
@@ -563,6 +580,7 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
                 ({"device_class": ["receiver"], "domain": ["audio"], "name": "AVR"}, (script, {"power": "off"})),
                 ({"device_class": ["tv", "speaker", "receiver"], "domain": ["switch"], "name": "all"}, (script, {"power": "off"})),
                 ({"device_class": ["tv", "receiver"], "name": "Bedroom TV"}, (off, {"device_class": ["tv", "receiver"], "name": "Bedroom TV"})),
+                ({"name": "Home Theater, AVR, Denon AVR"}, (script, {"power": "off"})),
                 ({"name": "Home theater lamp"}, (off, {"name": "Home theater lamp"})),
                 ({"name": "Home theater", "domain": ["light"]}, (off, {"name": "Home theater", "domain": ["light"]}))]:
             with self.subTest(arguments):

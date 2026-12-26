@@ -13,6 +13,8 @@ _SERVICE = r"(?P<service>spotify|(?:music |local |my |our )*(?:library|collectio
 HERE = re.compile(rf"(?:the |my |our )?(?:{_PLACE}\s*)+", re.IGNORECASE)
 _TAIL = re.compile(rf"(?:^|\s+)(?:(?:on|in|at|to|from|through|via|using|over|with)\s+)(?:the |my |our )?(?:{_SERVICE}|{_PLACE}(?:\s+{_PLACE})*)$",
                    re.IGNORECASE)
+# "Artemas on Spotify" was once heard as "Artemasus Potify".
+_MISHEARD = re.compile(r"(?:^|\s+)(?:(?:on|from|in|us)\s+)?s?pot+if(?:y|ie|ies|ied)$", re.IGNORECASE)
 _VOLUME = re.compile(r"(?:^|\s+)(?:(?:and|,)?\s*(?:set|turn|put)?\s*(?:the\s+)?(?:at|to|with)?\s*(?:the\s+)?volume\s*(?:to|at|of)?|at)"
                      r"\s+(\d{1,3})\s*(?:%|percent)?$", re.IGNORECASE)
 _START = re.compile(r"^(?:please\s+)?(?:play|put on|toca|toque|bota|coloca)\s+", re.IGNORECASE)
@@ -44,6 +46,8 @@ def read(text):
             if match["service"]:
                 wish.source = "spotify" if match["service"].lower() == "spotify" else "library"
             text = text[:match.start()].strip(" ,")
+        elif match := _MISHEARD.search(text):
+            wish.source, text = "spotify", text[:match.start()].strip(" ,")
         if text == before:
             break
     if text.lower() == "spotify":
@@ -100,6 +104,12 @@ def choose(found, kind, name, artist):
     band = next((a for a in found["artist"][:3] if alike(name, a["name"]) >= 0.93), None)
     if band and not artist and kind != "track":
         return "artist", band
+    # A name she misheard: closer to a band than to any song.
+    if not kind and not artist and found["artist"]:
+        band = max(found["artist"], key=lambda a: alike(name, a["name"]))
+        song = max((alike(name, t["name"]) for t in found["track"]), default=0)
+        if alike(name, band["name"]) >= max(0.8, song + 0.05):
+            return "artist", band
     if kind == "mood" and found["playlist"]:
         return "playlist", found["playlist"][0]
     if found["track"]:

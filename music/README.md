@@ -54,7 +54,7 @@ A Spotify login [lasts 180 days](https://developer.spotify.com/documentation/web
 
 ## API
 
-`POST /play {query, source, requester, device, volume}`, `POST /stop`, `POST /volume {level, change}` and `POST /playing` answer `{ok, action, title, message}`, plus `url` for `source: "discord"`. They need `Authorization: Bearer <MUSIC_TOKEN>`. `POST /rescan` reads the library again; that also happens every 6 hours.
+`POST /play {query, source, requester, device, volume}`, `POST /stop`, `POST /stopped` (someone stopped the music in a Discord call: for 8 seconds nothing starts here unless it is named), `POST /volume {level, change}` and `POST /playing` answer `{ok, action, title, message}`, plus `url` for `source: "discord"`. They need `Authorization: Bearer <MUSIC_TOKEN>`. `POST /rescan` reads the library again; that also happens every 6 hours.
 
 `POST /radio {query, avoid}` picks a random song from the library for a Discord call, of one artist or album if `query` names it. `avoid` lists the `id`s of the latest songs.
 

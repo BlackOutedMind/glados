@@ -488,6 +488,14 @@ class Glados(commands.Bot):
             log.warning("Music service: %s", e or type(e).__name__)
             raise Problem("the music service doesn't answer.") from e
 
+    async def music_was_stopped(self):
+        try:
+            async with self.http_session.post(f"{self.settings.music_url}/stopped", timeout=aiohttp.ClientTimeout(total=2),
+                                              headers={"Authorization": f"Bearer {self.settings.music_token}"}):
+                pass
+        except (aiohttp.ClientError, TimeoutError) as e:
+            log.warning("Music service: %s", e or type(e).__name__)
+
     def tools_for(self, guild, member):
         todos = TODO_TOOLS if self.may_use_todos(member) else [CITY_WEATHER_TOOL] if self.settings.todo_url and self.settings.todo_token else []
         if guild is None:
@@ -571,6 +579,8 @@ class Glados(commands.Bot):
             if name == "read_queue":
                 return self.queue_text(guild)
             if name == "stop_music":
+                if self.settings.music_url and self.may_use_todos(member):   # the microphone at home may hear it too
+                    await self.music_was_stopped()
                 await self.do_stop(member)
                 return "Stopped, and the queue is empty."
             if name == "join_voice":

@@ -172,7 +172,8 @@ class Home:
         self.phone_resume, self.wake_seconds = phone_resume, wake_seconds
         self.volume_max, self.volume_jump, self.volume_step = volume_max, volume_jump, volume_step
         self.doubted = (None, 0)      # a volume she asked about, and when
-        self.stopped_at = -1e9
+        self.stopped_at = self.started_at = -1e9
+        self.hushing = None           # stops music that still comes on after a stop
         self.library_title = ""       # HEOS shows no title for our own files
 
     def is_phone(self, device):
@@ -223,9 +224,39 @@ class Home:
         now = await self.spotify.call("GET", "/me/player") if self.spotify.configured else {}
         return now, ((now.get("device") or {}).get("name") or "").lower() == self.device_name.lower()
 
+    def expect_music(self):
+        """Someone wants music now, so an earlier stop no longer counts."""
+        self.started_at = time.monotonic()
+        if self.hushing:
+            self.hushing.cancel()
+            self.hushing = None
+
     async def stop(self):
         """Quiet at home. A phone someone is listening to is left alone."""
         self.stopped_at = time.monotonic()
+        stopped = await self._stop()
+        # The receiver takes up to ten seconds to start a radio station. Until then there is nothing to stop.
+        if self.stopped_at - self.started_at < 15:
+            if self.hushing:
+                self.hushing.cancel()
+            self.hushing = asyncio.create_task(self._hush())
+            stopped = stopped or ["the music that was starting"]
+        return stopped
+
+    async def _hush(self):
+        times = 0
+        for _ in range(6):
+            await asyncio.sleep(2)
+            try:
+                if late := await self._stop():
+                    log.info("Stopped %s, which started after the stop", " and ".join(late))
+                    times += 1
+                    if times == 2:
+                        return
+            except PlayerError as e:
+                log.warning("After the stop: %s", e)
+
+    async def _stop(self):
         stopped, problems = [], []
         try:
             now, here = await self.spotify_now()

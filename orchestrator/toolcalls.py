@@ -18,7 +18,10 @@ WRAPPING = re.compile(r"^(?:[\s`*]|<\|?tool_(?:code|call)\|?>|tool_code\b|json\b
 LONGEST_WRAPPING = 40
 NOT_A_KIND = {"intent", "script", "homeassistant", "llm", "assist_satellite"}   # first halves of Home Assistant's tool names that aren't kinds of devices
 AFTER_CALL = re.compile(r"^(?:[\s`;,.:)*]|</?\|?tool_(?:code|call)\|?>)+")
-RECEIVER = re.compile(r"(?:the |my )?(?:avr|a v r|(?:av |a/v )?receiver|home theat(?:er|re)|stereo)", re.I)
+RECEIVER = re.compile(r"(?:the |my )?(?:avr|a v r|(?:av |a/v )?receiver|home theat(?:er|re)|stereo|denon(?: avr)?)", re.I)
+# "I like the way you kiss me on Spotify" is a song, but she takes it for a remark. Not questions, and not other wishes about the music.
+SONG = re.compile(r"(?!(?:what|which|who|why|how|when|where|is|are|do|does|did|can|could|was|stop|pause|next|skip|mute|turn|don't|dont|i (?:hate|love|like) (?:it|this|that|music|songs?)\b)\b)"
+                  r"(?:play )?(.+?) (?:on|from) spotify[\s.!]*", re.I)
 NOT_DONE = "I named a tool and did not use it, so nothing has changed. Ask me again."
 
 
@@ -167,18 +170,24 @@ class Offer:
         self.plain = {t["name"] for t in tools if not (t.get("parameters") or {}).get("properties")}   # take no arguments
         self.types = {t["name"]: {k: v.get("type") for k, v in ((t.get("parameters") or {}).get("properties") or {}).items()
                                   if isinstance(v, dict)} for t in tools}
-        self.made = []
+        self.made, asked = [], ""
         for message in body.get("messages") or []:
             if message.get("role") == "user":
-                self.made = []
+                self.made, asked = [], str(message.get("content") or "").strip()
             for call in message.get("tool_calls") or []:
                 function = call.get("function") or {}
                 self.made.append((function.get("name"), function.get("arguments") or {}))
         self.made_names = {name for name, _ in self.made}
+        play = next((n for n in self.names if n.endswith("play_music")), None)
+        song = SONG.fullmatch(asked) if play and not self.made else None
+        self.song = (play, {"query": f"{song[1]} on Spotify"}) if song else None   # what to call if she only talks
 
     async def settle(self, content):
         """(calls to make, text to show) for a whole answer without real calls."""
         calls, text, unclear = self._settle(content)
+        if self.song and not calls:
+            log.info("She only talked about a song: %s", self.song)
+            return [self.song], ""
         if not unclear:
             return calls, text
         arguments = await self.ask(unclear) if self.ask else None
@@ -234,7 +243,7 @@ class Offer:
             device = str(arguments.get("name") or "").strip()
             # For "I'm done with the home theater, turn it off" she once wanted everything off that is a TV, a speaker or a receiver.
             everything = device.lower() in ("", "all") and "receiver" in (arguments.get("device_class") or [])
-            if everything or RECEIVER.fullmatch(device):
+            if everything or all(RECEIVER.fullmatch(n.strip()) for n in device.split(",")):   # "Home Theater, AVR, Denon AVR"
                 return script, {"power": power}
         return name, arguments
 
@@ -334,7 +343,7 @@ async def fix_stream(lines, offer):
                 held = [_line(json.loads(h), content="") for h in held]
                 held.append(_line({**piece, "message": {}, "done": False}, **as_message(calls, shown)))
                 line = _line(piece, content="")
-        elif text and not undecided(text, offer.names):
+        elif text and not offer.song and not undecided(text, offer.names):
             deciding = False
         held.append(line)
         if not deciding:
