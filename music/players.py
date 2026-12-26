@@ -317,10 +317,12 @@ class Home:
             return "The receiver is muted." if change == "mute" else "The receiver is no longer muted."
         current = (now.get("attributes") or {}).get("volume_level")
         current = None if current is None else round(current * 100)
+        if change and level is not None and level > 10:
+            change = ""   # "turn it up to 30": a place to go, not a step
         if change:
             if current is None:
                 raise PlayerError("The receiver doesn't tell its volume. Ask for a number.")
-            step = min(abs(level or self.volume_step), 10)
+            step = abs(level or self.volume_step)
             level = max(current + (step if change == "up" else -step), 0)
             if change == "up" and level > self.volume_max:
                 level = max(current, self.volume_max)

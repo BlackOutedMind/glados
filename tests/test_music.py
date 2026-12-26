@@ -226,10 +226,12 @@ class Service(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([await ask(level="35%"), await ask(change="up"), await ask(change="quieter")],
                          ["The volume is now 35.", "The volume is now 35.", "The volume is now 25."])
         self.assertEqual(sent(), [0.35, 0.35, 0.25])
+        self.assertEqual([await ask(level=40, change="up"), await ask(level=3, change="down")], ["The volume is now 40.", "The volume is now 27."])
+        self.calls.clear()
         self.assertIn("limit of 60", await ask(level=235))              # "35", misheard
         self.assertIn("much louder", await ask(level=55))
         self.assertIn("much louder", await ask(level=55))               # at once: that was her, not them
-        self.assertEqual(len(sent()), 3)
+        self.assertEqual(sent(), [])
         self.music.home.doubted = (55, self.music.home.doubted[1] - 10)
         self.assertEqual(await ask(level=55), "The volume is now 55.")
         self.assertEqual(await ask(change="mute"), "The receiver is muted.")
