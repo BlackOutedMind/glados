@@ -262,6 +262,10 @@ class Offer:
             known = _known(self.names)
             if name not in self.names and name in known and isinstance(arguments, dict):
                 name, arguments = _call(name, known, arguments, self.types)
+            if name != function.get("name"):
+                log.info("She called %s, passed on as %s", function.get("name"), name)
+            elif name not in self.names:
+                log.warning("She called %s, which wasn't offered", name)
             for name, arguments in self._each(name, arguments):
                 calls.append({**call, "function": {**function, "name": name, "arguments": arguments}})
         return {**answer, "message": {**message, "tool_calls": calls}}

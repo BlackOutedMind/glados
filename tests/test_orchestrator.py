@@ -545,7 +545,9 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
         # The same in real calls, whole and streamed. The caller knows no light__HassTurnOff.
         for call, right in [(("light__HassTurnOff", {"area": "Office"}), (off, {"area": "Office", "domain": ["light"]})),
                             (("HassTurnOff", {"area": "Office"}), (off, {"area": "Office"})), (("other", {"a": 1}), ("other", {"a": 1}))]:
-            whole = (await toolcalls.fix_whole({"message": toolcalls.as_message([call])}, offer))["message"]
+            with self.assertLogs("glados-orchestrator") as logged:
+                whole = (await toolcalls.fix_whole({"message": toolcalls.as_message([call])}, offer))["message"]
+            self.assertIn(call[0], logged.output[0])
             pieces = await self.stream("", offer, call)
             for calls in (whole["tool_calls"], [c for p in pieces for c in p["message"].get("tool_calls", [])]):
                 self.assertEqual([(c["function"]["name"], c["function"]["arguments"]) for c in calls], [right])
