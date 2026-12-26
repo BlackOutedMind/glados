@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import random
 import re
 import time
 import unicodedata
@@ -110,6 +111,15 @@ class Library:
             if best is None or score > best[0]:
                 best = (score, track)
         return best and best[1]
+
+    def pick(self, query="", avoid=()):
+        """A random song, of everything or of what has all the words, or None. `avoid` lists paths, the latest last."""
+        wanted = set(meaning(query)) if query else set()
+        pool = [t for t in self.tracks if wanted <= {
+            *words(t.get("title") or ""), *words(t.get("artist") or ""), *words(t.get("album") or ""), *words(t["path"])}]
+        # Half of the songs at most, or a small choice would come in the same order every time.
+        recent = set(avoid[-(len(pool) // 2):]) if len(pool) > 1 else set()
+        return random.choice([t for t in pool if t["path"] not in recent]) if pool else None
 
     def path(self, track):
         return self.folder / track["path"]

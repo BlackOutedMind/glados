@@ -43,9 +43,20 @@ TOOLS = [
     tool("post_poll", "Post the poll that asks which day suits everyone. For 'faz a enquete' or 'ask who can play when'.",
          deadline_hours=number("Hours until it closes. Leave out if they gave none"),
          hour=text("Start time of the event. Leave out if they gave none"), title=text("Leave out unless they gave one")),
-    tool("play_music", "Play a song in the voice call. For 'toca X' or 'play something'.",
+    tool("play_music", "Play a song in the voice call. If one is playing already, this queues it. For 'toca X', 'play something' "
+         "or 'add X to the queue'.",
          query=text("Song, artist or link. Leave out to pick anything")),
-    tool("stop_music", "Stop the music."),
+    tool("play_radio", "Play random songs from the music library, one after another, until they stop it. For 'play the radio', "
+         "'play songs from my library' or 'toca a rádio'.",
+         query=text("Only if they named an artist or album for the radio. Leave out otherwise")),
+    tool("skip_song", "Skip the song that is playing. For 'skip', 'next song' or 'pula essa'."),
+    tool("repeat_music", "Repeat the song or the whole queue, or stop repeating. For 'repeat this song', 'play this one on repeat', "
+         "'loop' or 'turn off repeat'.", ["what"],
+         what=text("song for only the one that is playing, queue for a loop, off to stop repeating", enum=["song", "queue", "off"])),
+    tool("shuffle_queue", "Shuffle the songs that are waiting. For 'shuffle' or 'embaralha a fila'."),
+    tool("read_queue", "Read what is playing now and which songs come next. For 'what's playing?', 'what song is this?' or "
+         "'what's next?'."),
+    tool("stop_music", "Stop the music and empty the queue. Not for the next song."),
     tool("join_voice", "Join a voice call. For 'entra na call'.",
          channel=text("Leave out to join the person who asked")),
     tool("leave_voice", "Leave the voice call. For 'sai da call'."),
@@ -94,6 +105,8 @@ INTENTS = {
     "make_brat": re.compile(_ASK + r"(?:cria|crie|faz|faca|gera|gere|make|create|do)\b.{0,20}\bbrat\b"),
     "play_music": re.compile(_ASK + r"(?:toca|toque|bota|coloca|poe|play|put on)\b.{0,40}\S"),
 }
+# "Play it again" and "play the radio" sound like a wish for a song, but another tool does them.
+ALSO = {"play_music": {"play_radio", "skip_song", "repeat_music", "shuffle_queue", "read_queue", "stop_music", "play_meme"}}
 COMMANDS = {"create_event": "!event", "post_poll": "!poll", "make_brat": "!brat", "play_music": "!play"}
 _BY_NAME = {t["function"]["name"]: t for t in [*TOOLS, MEME_TOOL, MINECRAFT_TOOL]}
 
@@ -169,7 +182,7 @@ class Brain:
 
         # `said` starts with a name label; what counts is what comes after it.
         wanted = intent(said.partition(": ")[2] or said)
-        if wanted in allowed and wanted not in [name for name, _ in done]:
+        if wanted in allowed and not {wanted, *ALSO.get(wanted, ())} & {name for name, _ in done}:
             content = await self._insist(messages, said, content, wanted, run)
         return await self._not_empty(tidy(content, names), messages, names)
 

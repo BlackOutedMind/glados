@@ -26,6 +26,7 @@ import days
 import polls
 from brain import BRAT_STYLES, CITY_WEATHER_TOOL, MEME_TOOL, MINECRAFT_TOOL, TODO_TOOLS, TOOLS, Brain, Unreachable
 from call import Call, Speech, VoiceOffline, wake_pattern
+from jukebox import ONCE, QUEUE, SONG, Radio, Song
 from memes import MemeError, Memes, is_youtube, parse
 from minecraft import Minecraft
 from store import State
@@ -35,6 +36,13 @@ log = logging.getLogger("glados-bot")
 ON, OFF = {"on", "liga", "ligar", "sim", "yes"}, {"off", "desliga", "desligar", "nao", "não", "no"}
 ANYTHING = {"something", "anything", "music", "some music", "a song", "algo", "alguma coisa", "qualquer coisa", "musica",
             "uma musica", "qualquer musica"}
+# "radio", "songs from my library": the library itself, not a song in it. "A song from my library" is any one song.
+FROM_LIBRARY = re.compile(r"\b(?:radio|library|biblioteca)\b")
+LIBRARY_WORDS = re.compile(r"\b(?:radio|station|library|biblioteca|the|my|our|from|in|some|any|random|music|songs?|tracks?|"
+                           r"a|o|as|os|da|do|de|na|no|minhas?|uma?|musicas?)\b")
+HER_WORDS = re.compile(r"\byou (?:just )?said\b|\b(?:voce|vc) (?:acabou de )?(?:disse|falou|dizer|falar)\b")
+JUST_LOOP = re.compile(r"\bloop\b(?!.*\b(?:song|this|it|one|track|musica|essa|esta)\b)")
+ONE_SONG = re.compile(r"\b(?:song|track|musica)\b")
 TODO_NAMES = {t["function"]["name"] for t in TODO_TOOLS}
 REPLYING = "\n(They are replying to "    # in front of the message that someone replies to
 MAX_FILE = 25 * 1024 * 1024
@@ -43,7 +51,8 @@ CALL_RULES = """You are in a voice call and your words are spoken aloud by a voi
 
 HELP = """**Talk to me** by mentioning me, replying to me, or with `!glados <text>`. In a call, say my name.
 **Calls:** `!join [channel]`, `!leave`, `!say <text>`, `!listen on|off`, `!transcribe` (with an audio file)
-**Music:** `!play [song or link]`, `!stop`
+**Music:** `!play [song or link]` plays it, or queues it if something is on. `!queue`, `!skip`, `!stop`
+`!repeat [on|off]` (this song), `!loop [on|off]` (the whole queue), `!shuffle`, `!radio [artist or album]` (random songs from the library)
 **Game nights:** `!event <day> [hour] [name]`, `!poll [hours open] [start hour]`
 **Memes:** `!learn [YouTube link or file] [0:10-0:25] phrase | other phrase => answer`, `!memes`, `!meme <name>`, `!triggers <name> => phrase | phrase`, `!rename <name> => <new name>`, `!unlearn <name>`
 **Covers:** `!brat [green|white|remix|scribble|banner] [#background] [#text] <text>`
@@ -118,6 +127,11 @@ def chunks(text, size=2000):
         yield text[:cut]
         text = text[cut:].lstrip()
     yield text
+
+
+def whole_library(query):
+    """Whether these words mean the library as a whole."""
+    return not re.search(r"\w", LIBRARY_WORDS.sub(" ", days.plain(query)))
 
 
 def find_youtube(query, longest):
@@ -280,40 +294,116 @@ class Glados(commands.Bot):
             raise Problem("Only someone in the call can send me away.")
         await call.leave()
 
+    async def call_for_music(self, member, text_channel):
+        """The call they are in with her. She joins theirs if she is in none."""
+        call = self.in_call_with(member)
+        if call:
+            return call
+        if self.calls.get(member.guild.id):
+            raise Problem("I'm in another call. Come here if you want to choose the music.")
+        return await self.do_join(member, text_channel)
+
+    async def ask_music(self, action, body):
+        """The music service's answer, or None if it can't be reached."""
+        s = self.settings
+        if not s.music_url:
+            return None
+        headers = {"Authorization": f"Bearer {s.music_token}"} if s.music_token else {}
+        try:
+            async with self.http_session.post(f"{s.music_url}/{action}", json=body, headers=headers,
+                                              timeout=aiohttp.ClientTimeout(total=180)) as r:
+                answer = await r.json(content_type=None)
+        except (aiohttp.ClientError, TimeoutError, ValueError) as e:
+            log.warning("Music service: %s", e or type(e).__name__)
+            return None
+        if answer.get("ok") and answer.get("url"):
+            return answer
+        raise Problem(answer.get("message") or "The music service has nothing for that.")
+
     async def do_play(self, member, text_channel, query=""):
+        """Play a song, or queue it if one is on. Returns what happened, as a sentence."""
+        call = await self.call_for_music(member, text_channel)
+        answer = await self.ask_music("play", {"query": query, "source": "discord", "requester": member.display_name})
+        if answer:
+            title, url = answer["title"], answer["url"]
+        elif not query:
+            raise Problem("The music library can't be reached. Name a song and I'll look on YouTube.")
+        else:
+            try:
+                url, title = await asyncio.to_thread(find_youtube, query, self.settings.music_minutes)
+            except yt_dlp.utils.DownloadError as e:
+                raise Problem("YouTube wouldn't give me that one.") from e
+        if not call.connected:
+            raise Problem("I left the call before the song was found.")
+        before = call.jukebox.add(Song(title, url))
+        if not before:
+            return f"Playing {title}."
+        when = "It plays next" if before == 1 else f"{before} songs come before it"
+        return f"Queued {title}. {when}{', once this song is off repeat' if call.jukebox.repeat == SONG else ''}."
+
+    async def do_radio(self, member, text_channel, query=""):
+        """Random songs from the library until someone stops it. Requests go first."""
+        call = await self.call_for_music(member, text_channel)
+        query = "" if whole_library(query) else query
+
+        async def pick(query, avoid):
+            answer = await self.ask_music("radio", {"query": query, "avoid": avoid})
+            if not answer:
+                raise Problem("The music library can't be reached.")
+            return answer["id"], answer["title"], answer["url"]
+
+        radio = Radio(pick, query)
+        first = await radio.next()     # also tells whether the library has anything for it
+        if not call.connected:
+            raise Problem("I left the call before the radio started.")
+        what = f"The radio is on, with {query} from the library" if query else "The radio is on, with songs from the library"
+        if call.jukebox.start_radio(radio, first):
+            return f"{what}. First: {first.title}."
+        return f"{what}. It starts after {'the queue' if call.jukebox.waiting else 'this song'}."
+
+    def jukebox_of(self, member):
+        """The songs of the call they share with her, for changing what plays."""
         call = self.in_call_with(member)
         if not call:
-            if self.calls.get(member.guild.id):
-                raise Problem("I'm in another call. Come here if you want to choose the music.")
-            call = await self.do_join(member, text_channel)
-        s = self.settings
-        if s.music_url:
-            body = {"query": query, "source": "discord", "requester": member.display_name}
-            headers = {"Authorization": f"Bearer {s.music_token}"} if s.music_token else {}
-            try:
-                async with self.http_session.post(s.music_url + "/play", json=body, headers=headers,
-                                                  timeout=aiohttp.ClientTimeout(total=180)) as r:
-                    answer = await r.json(content_type=None)
-                if answer.get("ok") and answer.get("url"):
-                    call.play(answer["url"], answer["title"])
-                    return answer["title"]
-                raise Problem(answer.get("message") or "The music service has nothing for that.")
-            except (aiohttp.ClientError, TimeoutError, ValueError) as e:
-                log.warning("Music service: %s", e or type(e).__name__)
-        if not query:
-            raise Problem("The music library can't be reached. Name a song and I'll look on YouTube.")
-        try:
-            url, title = await asyncio.to_thread(find_youtube, query, s.music_minutes)
-        except yt_dlp.utils.DownloadError as e:
-            raise Problem("YouTube wouldn't give me that one.") from e
-        call.play(url, title)
-        return title
+            raise Problem("You're not in a call with me.")
+        if not call.jukebox.active:
+            raise Problem("Nothing is playing.")
+        return call.jukebox
+
+    def queue_text(self, guild):
+        call = self.calls.get(guild.id)
+        return "\n".join(call.jukebox.describe() if call else []) or "Nothing is playing."
+
+    def do_skip(self, member):
+        box = self.jukebox_of(member)
+        skipped = box.skip()
+        name = f"Skipped {skipped.title}." if skipped else "Skipped."
+        if box.current:
+            return f"{name} Playing {box.current.title}."
+        return f"{name} The radio picks the next one." if box.radio else f"{name} The queue is empty."
+
+    def do_repeat(self, member, what):
+        """Repeat this song, the whole queue, or nothing."""
+        box = self.jukebox_of(member)
+        radio = box.radio
+        box.set_repeat(what)
+        if what == SONG:
+            return "This song repeats until you skip it or turn repeat off."
+        if what == QUEUE:
+            return "The whole queue goes round and round now." + (" The radio is off." if radio else "")
+        return "Nothing repeats any more."
+
+    def do_shuffle(self, member):
+        count = self.jukebox_of(member).shuffle()
+        if count < 2:
+            raise Problem("There are not enough songs in the queue to shuffle. The radio plays random songs from the library.")
+        return f"Shuffled the {count} songs in the queue."
 
     async def do_stop(self, member):
         call = self.in_call_with(member)
         if not call:
             raise Problem("You're not in a call with me.")
-        if not call.mixer.active:
+        if not call.mixer.active and not call.jukebox.active:
             raise Problem("Nothing is playing.")
         call.stop()
 
@@ -346,7 +436,7 @@ class Glados(commands.Bot):
         book.mark(meme)
         clip = book.clip(meme)
         if call and call.connected and clip:
-            call.play(clip, meme["title"])
+            call.play_clip(clip)
             return "played in the call"
         if not clip and not meme.get("text"):
             raise Problem("That meme's sound is gone.")
@@ -425,12 +515,31 @@ class Glados(commands.Bot):
                 return "The poll was posted here."
             if name == "play_music":
                 query = str(get("query") or "")
+                if FROM_LIBRARY.search(days.plain(query)) and whole_library(query):
+                    if not ONE_SONG.search(days.plain(query)):
+                        return await self.do_radio(member, channel)
+                    query = ""
                 if days.plain(query) in ANYTHING:
                     query = ""
-                return f"Now playing: {await self.do_play(member, channel, query)}."
+                return await self.do_play(member, channel, query)
+            if name == "play_radio":
+                return await self.do_radio(member, channel, str(get("query") or ""))
+            if name == "skip_song":
+                return self.do_skip(member)
+            if name == "repeat_music":
+                what, words = str(get("what") or SONG).lower(), days.plain(said)
+                if HER_WORDS.search(words):
+                    return "Nothing was changed. They want to hear what you said once more, not a song."
+                if what == SONG and JUST_LOOP.search(words):
+                    what = QUEUE
+                return self.do_repeat(member, what if what in (SONG, QUEUE, ONCE) else SONG)
+            if name == "shuffle_queue":
+                return self.do_shuffle(member)
+            if name == "read_queue":
+                return self.queue_text(guild)
             if name == "stop_music":
                 await self.do_stop(member)
-                return "Stopped."
+                return "Stopped, and the queue is empty."
             if name == "join_voice":
                 wanted = get("channel")
                 target = self.channel_named(guild, wanted, member, (discord.VoiceChannel, discord.StageChannel)) if wanted else None
@@ -499,7 +608,8 @@ class Glados(commands.Bot):
             call = self.calls.get(guild.id)
             if call and call.connected:
                 people = ", ".join(m.display_name for m in call.channel.members if not m.bot) or "nobody"
-                playing = f" Playing: {call.mixer.music_title}." if call.mixer.music_title else ""
+                songs = call.jukebox.describe(5)
+                playing = f" Music: {'; '.join(songs)}." if songs else " No music is playing."
                 lines.append(f"You are in the voice call {call.channel.name} with {people}.{playing}")
             else:
                 lines.append("You are not in a voice call.")
@@ -647,8 +757,56 @@ class Commands(commands.Cog):
     @commands.guild_only()
     async def play(self, ctx, *, query=""):
         async with ctx.typing():
-            title = await self.bot.do_play(ctx.author, ctx.channel, query)
-        await ctx.reply(f"Playing {title}.")
+            done = await self.bot.do_play(ctx.author, ctx.channel, query)
+        await ctx.reply(done)
+
+    @commands.command()
+    @commands.guild_only()
+    async def radio(self, ctx, *, query=""):
+        if query.lower() in OFF:
+            self.bot.jukebox_of(ctx.author).radio = None
+            await ctx.reply("The radio is off. What is playing and queued stays.")
+            return
+        async with ctx.typing():
+            done = await self.bot.do_radio(ctx.author, ctx.channel, "" if query.lower() in ON else query)
+        await ctx.reply(done)
+
+    @commands.command(aliases=["next", "pula", "pular", "proxima", "próxima"])
+    @commands.guild_only()
+    async def skip(self, ctx):
+        await ctx.reply(self.bot.do_skip(ctx.author))
+
+    async def _repeat(self, ctx, what, switch):
+        """Without a word it switches between on and off."""
+        if switch.lower() not in ON | OFF | {""}:
+            raise commands.UserInputError
+        now = self.bot.jukebox_of(ctx.author).repeat
+        on = switch.lower() in ON if switch else now != what
+        if not on and now not in (what, ONCE):
+            what = now         # "!loop off" leaves a repeated song alone
+        elif not on:
+            what = ONCE
+        await ctx.reply(self.bot.do_repeat(ctx.author, what))
+
+    @commands.command(aliases=["repete", "repetir"], brief="`!repeat`, `!repeat on` or `!repeat off`")
+    @commands.guild_only()
+    async def repeat(self, ctx, switch=""):
+        await self._repeat(ctx, SONG, switch)
+
+    @commands.command(brief="`!loop`, `!loop on` or `!loop off`")
+    @commands.guild_only()
+    async def loop(self, ctx, switch=""):
+        await self._repeat(ctx, QUEUE, switch)
+
+    @commands.command(aliases=["embaralha", "embaralhar"])
+    @commands.guild_only()
+    async def shuffle(self, ctx):
+        await ctx.reply(self.bot.do_shuffle(ctx.author))
+
+    @commands.command(aliases=["fila", "np"])
+    @commands.guild_only()
+    async def queue(self, ctx):
+        await ctx.reply(self.bot.queue_text(ctx.guild)[:2000])
 
     @commands.command(aliases=["para", "parar"])
     @commands.guild_only()

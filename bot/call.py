@@ -12,6 +12,7 @@ import discord
 
 from days import plain
 from hearing import RATE, HearingClient, Utterances
+from jukebox import Jukebox
 from mixer import Mixer, wav_to_pcm
 
 log = logging.getLogger("glados-bot")
@@ -91,7 +92,9 @@ class Call:
         self.settings = bot.settings
         self.client = None
         s = self.settings
-        self.mixer = Mixer(s.music_volume, s.music_duck)
+        self.loop = asyncio.get_running_loop()
+        self.mixer = Mixer(s.music_volume, s.music_duck, self._song_ended)
+        self.jukebox = Jukebox(self._start_song, lambda: self.mixer.set_music(None), self._tell)
         self.utterances = Utterances(s.silence, s.shortest, s.longest, s.threshold)
         self.wake = wake_pattern(s.wake_words)
         self.follow_up_until = 0.0
@@ -130,7 +133,7 @@ class Call:
         self.bot.calls.pop(self.guild.id, None)
         if self.task and self.task is not asyncio.current_task():
             self.task.cancel()
-        self.mixer.stop()
+        self.stop()
         if self.client:
             self.client.stop_listening()
             await self.client.disconnect(force=True)
@@ -143,9 +146,25 @@ class Call:
             # Something may be added just as playback runs out, so look again when it ends.
             self.client.play(self.mixer, after=lambda _: loop.call_soon_threadsafe(self._play))
 
-    def play(self, path_or_url, title):
-        before = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5" if "://" in str(path_or_url) else None
-        self.mixer.set_music(discord.FFmpegPCMAudio(str(path_or_url), before_options=before, options="-vn"), title)
+    def _start_song(self, song):
+        before = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5"
+        source = discord.FFmpegPCMAudio(song.url, before_options=before, options="-vn")
+        self.mixer.set_music(source)
+        self._play()
+        return source
+
+    def _song_ended(self, source, heard):
+        self.loop.call_soon_threadsafe(self.jukebox.ended, source, heard)
+
+    async def _tell(self, text):
+        try:
+            await self.text_channel.send(text)
+        except discord.HTTPException as e:
+            log.warning("Could not post in %s: %s", self.text_channel, e)
+
+    def play_clip(self, path):
+        """A meme. The song waits for it and then goes on."""
+        self.mixer.set_clip(discord.FFmpegPCMAudio(str(path), options="-vn"))
         self._play()
 
     async def say(self, text):
@@ -156,6 +175,7 @@ class Call:
                 self._play()
 
     def stop(self):
+        self.jukebox.stop()
         self.mixer.stop()
 
     # Listening

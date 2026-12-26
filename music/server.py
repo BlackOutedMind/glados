@@ -134,6 +134,16 @@ class Music:
             source = "download"
         return {"action": "play", "title": title, "url": self.link(path), "from": source, "message": f"Playing {title}."}
 
+    async def for_radio(self, query, avoid):
+        """The next song of a call's radio."""
+        if not self.library.tracks:
+            raise PlayerError("The music library is empty.")
+        track = self.library.pick(query, avoid)
+        if not track:
+            raise PlayerError(f"The library has nothing for {query}.")
+        return {"action": "radio", "id": track["path"], "title": label(track), "url": self.link(self.library.path(track)),
+                "from": "library", "message": f"Playing {label(track)}."}
+
     async def at_home(self, query, device="", volume=None):
         """Play at home. The place, "on Spotify" and the volume may be part of their words."""
         named = wishes.read(f"x on {device}") if device else wishes.Wish(query="x")
@@ -301,6 +311,12 @@ async def play(request):
     return web.json_response(await start_playing(request.app[MUSIC], await body_of(request)))
 
 
+async def radio(request):
+    body = await body_of(request)
+    avoid = body.get("avoid") if isinstance(body.get("avoid"), list) else []
+    return web.json_response(await attempt(request.app[MUSIC].for_radio(str(body.get("query") or "").strip(), avoid)))
+
+
 async def stop(request):
     return web.json_response(await stop_playing(request.app[MUSIC]))
 
@@ -343,9 +359,11 @@ async def status(request):
 
 
 async def files(request):
-    path, until = request.app[MUSIC].links.get(request.match_info["key"], (None, 0))
+    music, key = request.app[MUSIC], request.match_info["key"]
+    path, until = music.links.get(key, (None, 0))
     if path is None or until < time.time() or not path.is_file():
         raise web.HTTPNotFound
+    music.links[key] = (path, time.time() + music.link_hours * 3600)   # a queue on repeat plays it for longer
     return web.FileResponse(path)
 
 
@@ -364,6 +382,7 @@ def make_app(music):
     app[MUSIC] = music
     app.cleanup_ctx.append(lifetime)
     app.router.add_post("/play", play)
+    app.router.add_post("/radio", radio)
     app.router.add_post("/stop", stop)
     app.router.add_post("/volume", volume)
     app.router.add_post("/playing", playing)

@@ -56,6 +56,8 @@ A Spotify login [lasts 180 days](https://developer.spotify.com/documentation/web
 
 `POST /play {query, source, requester, device, volume}`, `POST /stop`, `POST /volume {level, change}` and `POST /playing` answer `{ok, action, title, message}`, plus `url` for `source: "discord"`. They need `Authorization: Bearer <MUSIC_TOKEN>`. `POST /rescan` reads the library again; that also happens every 6 hours.
 
-Links to files can't be guessed and stop working after 12 hours.
+`POST /radio {query, avoid}` picks a random song from the library for a Discord call, of one artist or album if `query` names it. `avoid` lists the `id`s of the latest songs.
+
+Links to files can't be guessed and stop working 12 hours after they were last used.
 
 Other settings: `PUBLIC_URL` (`http://192.168.1.140:8780`), `LIBRARY_READ_TAGS`, `LIBRARY_RESCAN_HOURS`, `TEMP_MAX_DAYS`, `MUSIC_MAX_MINUTES` (15), `DOWNLOAD_SEARCH_SUFFIX`, `FILE_LINK_HOURS`, `PHONE_DEVICE_NAMES`, `PHONE_DEVICE_TYPES`, `PHONE_RESUME`, `AVR_WAKE_SECONDS` (25), `VOLUME_MAX` (60), `VOLUME_JUMP` (20), `VOLUME_STEP` (5), `MUSIC_UID` and `MUSIC_GID` (1000).

@@ -123,7 +123,7 @@ class Tone(mixer.discord.AudioSource):
 class Mixing(unittest.TestCase):
     def test_music_ducks_under_speech(self):
         m, music = mixer.Mixer(volume=1.0), Tone(60)
-        m.set_music(music, "Still Alive")
+        m.set_music(music)
         loud = mixer.audioop.rms(m.read(), 2)
         m.say(bytes(mixer.FRAME * 20))
         during = [mixer.audioop.rms(m.read(), 2) for _ in range(20)][-1]
@@ -134,6 +134,27 @@ class Mixing(unittest.TestCase):
             pass
         self.assertTrue(music.closed)
         self.assertFalse(m.active)
+
+    def test_a_clip_pauses_the_song_and_only_the_songs_end_is_reported(self):
+        ended = []
+        m = mixer.Mixer(volume=1.0, on_end=lambda source, heard: ended.append((source, heard)))
+        song, clip, broken = Tone(3), Tone(2), Tone(0)
+        m.set_music(song)
+        m.read()
+        m.set_clip(clip)
+        for _ in range(3):
+            m.read()
+        self.assertEqual((clip.closed, song.frames, ended), (True, 2, []))
+        for _ in range(3):
+            m.read()
+        self.assertEqual(ended, [(song, True)])
+        self.assertEqual(m.read(), b"")
+        m.set_music(broken)
+        m.read()
+        self.assertEqual(ended[1:], [(broken, False)])
+        m.set_music(Tone(5))
+        m.set_music(None)       # stopped, so it didn't end by itself
+        self.assertEqual(len(ended), 2)
 
     def test_wav(self):
         out = io.BytesIO()
