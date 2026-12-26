@@ -48,15 +48,18 @@ class Server(watch.Jellyfin):
     def __init__(self, signed_in=True):
         super().__init__("http://unused", "x")
         self.signed_in, self.played, self.asked, self.next_up = signed_in, None, [], []
+        self.devices = [{"Id": "mine", "Name": "Fire", "AppName": "Jellyfin for Android TV"}, {"Id": "web", "Name": "Firefox", "AppName": "Jellyfin Web"}]
 
     def call(self, path, post=False, **query):
         self.asked.append((path, query))
         if path == "/Items":
             return {"Items": LIBRARY}
+        if path == "/Devices":
+            return {"Items": self.devices}
         if path == "/Sessions":
-            app = {"Id": "tv", "Client": "Jellyfin for Android TV", "DeviceName": "Fire", "UserId": "u", "SupportsMediaControl": True,
+            app = {"Id": "tv", "Client": "Jellyfin for Android TV", "DeviceId": "mine", "UserId": "u", "SupportsMediaControl": True,
                    "LastActivityDate": "2026-12-26", "NowPlayingItem": {"Id": self.played}}
-            return [{"Id": "nameless", "SupportsMediaControl": True, "UserId": "u"}, {**app, "Id": "browser", "Client": "Jellyfin Web"}, {**app, "Id": "old", "SupportsMediaControl": False}] + [app] * self.signed_in
+            return [{"Id": "nameless", "SupportsMediaControl": True, "UserId": "u"}, {**app, "Id": "browser", "DeviceId": "web"}, {**app, "Id": "friend", "DeviceId": "theirs"}, {**app, "Id": "old", "SupportsMediaControl": False}] + [app] * self.signed_in
         if path == "/Shows/NextUp":
             return {"Items": self.next_up}
         if path.endswith("/Episodes"):
@@ -132,6 +135,19 @@ class Watch(unittest.TestCase):
         with self.assertRaisesRegex(watch.Unclear, "doesn't know the Fire TV"):
             self.cinema.watch()
         self.assertEqual(self.home.did, [])
+
+    def test_never_plays_on_another_tv(self):
+        self.server.devices.append({"Id": "theirs", "Name": "Fire", "AppName": "Jellyfin for Android TV"})
+        for device, problem in (("", "several TVs"), ("fire", "several TVs"), ("Bedroom", "doesn't know the TV")):
+            self.cinema.device = device
+            with self.assertRaisesRegex(watch.Unclear, problem):
+                self.cinema.watch("alien")
+        self.assertEqual((self.home.did, self.server.played), ([], None))
+        self.cinema.device = "mine"
+        self.assertIn("Now playing", self.cinema.watch("alien"))   # Sessions/tv/Playing, which is mine
+        self.server.signed_in, self.server.played = False, None    # theirs is still connected
+        self.assertIn("no one is signed in", self.cinema.watch("alien"))
+        self.assertIsNone(self.server.played)
 
     def test_says_what_went_wrong(self):
         self.server.signed_in = False

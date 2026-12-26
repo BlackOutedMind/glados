@@ -57,7 +57,16 @@ This doesn't change the file, so keep it as a backup. Finished tasks aren't copi
 
 On the Fire TV, Jellyfin has to be the official app, signed in, with a user it opens with by itself. "Next episode" is that user's. Without the key she can still open Jellyfin, but not pick a show.
 
-More settings in `.env`, if she needs them: `JELLYFIN_URL` (http://192.168.1.140:8096), `FIRE_TV_INPUT`, the receiver's input (Fire TV; `FireTV` fits too), and for more than one Fire TV, `FIRE_TV`, the entity id in Home Assistant, with `JELLYFIN_DEVICE`, the device name under Dashboard > Devices in Jellyfin.
+More settings in `.env`, if she needs them: `JELLYFIN_URL` (http://192.168.1.140:8096), `FIRE_TV_INPUT`, the receiver's input (Fire TV; `FireTV` fits too), and `FIRE_TV`, the entity id in Home Assistant if it has more than one Fire TV.
+
+If more than one TV has ever used your Jellyfin server, at a friend's home too, she starts nothing until `JELLYFIN_DEVICE` says which one is yours. It takes the device's name, or its id if two have the same name. This lists them, with the user and when each was last used:
+
+```bash
+curl -s -H "Authorization: MediaBrowser Token=$JELLYFIN_KEY" http://192.168.1.140:8096/Devices | python3 -c '
+import json, sys
+for d in json.load(sys.stdin)["Items"]:
+    if "Android TV" in (d.get("AppName") or ""): print(d["Id"], d["Name"], d["LastUserName"], d["DateLastActivity"][:16])'
+```
 
 ## Server overview
 

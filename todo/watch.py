@@ -119,11 +119,25 @@ class Jellyfin:
         return self.call("/Items", recursive="true", includeItemTypes="Series,Movie", fields="OriginalTitle",
                          enableImages="false", enableUserData="false")["Items"]
 
-    def session(self, device=""):
-        """The app on the Fire TV, if it is open, connected and signed in. The one used last, if there are several."""
-        found = [s for s in self.call("/Sessions") if s.get("SupportsMediaControl") and s.get("UserId")
-                 and (device.casefold() == (s.get("DeviceName") or "").casefold() if device else "android tv" in (s.get("Client") or "").casefold())]
-        return max(found, key=lambda s: s.get("LastActivityDate") or "", default=None)
+    def device_id(self, named=""):
+        """The one Fire TV that may be used, by its name or id, or None before the app has ever signed in.
+
+        Other homes may use the same server, so with several devices this never guesses.
+        """
+        known = {d["Id"]: {str(d.get(k) or "").casefold() for k in ("Id", "Name", "CustomName")}
+                 for d in self.call("/Devices")["Items"] if "android tv" in (d.get("AppName") or "").casefold()}
+        found = [i for i, names in known.items() if not named or named.casefold() in names]
+        if len(found) > 1 or (known and not found):
+            raise Unclear("Jellyfin knows several TVs, so it is unclear which one is here. Nothing was started. JELLYFIN_DEVICE in todo/.env has to "
+                          "name this Fire TV, see todo/README.md." if found else
+                          "Jellyfin doesn't know the TV in JELLYFIN_DEVICE, from todo/.env. Nothing was started.")
+        return found[0] if found else None
+
+    def session(self, named=""):
+        """The app on that Fire TV, if it is open, connected and signed in."""
+        device = self.device_id(named)
+        return next((s for s in self.call("/Sessions") if device and s.get("DeviceId") == device
+                     and s.get("SupportsMediaControl") and s.get("UserId")), None)
 
     def episode(self, series, user, season=None, episode=None):
         """The episode they named, or the one they would watch next."""
@@ -214,6 +228,7 @@ class Cinema:
             if not self.jellyfin:
                 raise Unclear("I can open Jellyfin, but not pick a show: JELLYFIN_KEY is missing in todo/.env. Nothing was changed.")
             try:
+                self.jellyfin.device_id(self.device)   # before anything is turned on
                 item = choose(self.jellyfin.titles(), title, kind)
             except OSError as e:
                 print(f"Jellyfin: {e}", flush=True)

@@ -470,7 +470,7 @@ class Glados(commands.Bot):
         """One action of the todo service. Returns its sentence."""
         async with self.http_session.post(f"{self.settings.todo_url}/{action}", json=arguments,
                                           headers={"Authorization": f"Bearer {self.settings.todo_token}"},
-                                          timeout=aiohttp.ClientTimeout(total=120)) as r:
+                                          timeout=aiohttp.ClientTimeout(total=170)) as r:
             answer = await r.json(content_type=None)
             if r.status != 200:
                 raise Problem(answer.get("error") or f"The todo service answered {r.status}.")
