@@ -403,6 +403,25 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         await self.until(lambda: not self.o.nodes["tesla"].free)
         self.assertFalse(await self.o.preload_now(now))
 
+    async def test_says_whether_she_is_loaded(self):
+        async def loaded():
+            return (await (await self.client.get("/orchestrator/status")).json())["llm_loaded"]
+
+        tesla = self.o.nodes["tesla"]
+        await self.until(lambda: tesla.ready)
+        self.assertTrue(await loaded())
+        for others in ([], ["k2-horizon:7b"]):
+            self.ollama.loaded = list(others)
+            await self.until(lambda: tesla.loaded == others)
+            self.assertFalse(await loaded())
+        await asyncio.sleep(0.3)
+        self.assertEqual(self.ollama.loaded, ["k2-horizon:7b"])      # asking loads nothing
+        self.ollama.loaded = ["gemma4:e4b-it-qat"]
+        await self.until(lambda: tesla.ready)
+        self.busy_file.write_text("gaming")
+        await self.until(lambda: not tesla.free)
+        self.assertFalse(await loaded())
+
     async def test_which_requests_count_as_use(self):
         hello = [{"role": "user", "content": "Hi"}]
         for model, messages in (("qwen3.5:9b", hello), ("k2-horizon:7b", hello), ("glados", [])):

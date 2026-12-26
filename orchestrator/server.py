@@ -64,12 +64,19 @@ class Node:
     def __init__(self, name, host):
         self.name, self.host = name, host
         self.status = {}      # what its node service last said
+        self.loaded = []      # the models in its GPU memory
         self.seen = None      # when it last answered
         self.up = self.tts = self.stt = False
 
     @property
     def free(self):
         return self.up and bool(self.status.get("available"))
+
+    @property
+    def ready(self):
+        """Whether the shared model can answer without being loaded first."""
+        model = self.status.get("model")
+        return self.free and model is not None and (model in self.loaded or f"{model}:latest" in self.loaded)
 
 
 class Orchestrator:
@@ -118,6 +125,18 @@ class Orchestrator:
             except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
                 return None
 
+        async def loaded_models():
+            """Asking for this list neither loads a model nor keeps one loaded."""
+            if not node.free:
+                return []
+            try:
+                async with self.http.get(f"http://{node.host}:{self.http_port}/api/ps",
+                                         timeout=aiohttp.ClientTimeout(total=1.5)) as r:
+                    r.raise_for_status()
+                    return [m["name"] for m in (await r.json(content_type=None)).get("models") or []]
+            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, KeyError):
+                return node.loaded   # a machine under load can be slow to say
+
         status, tts, stt = await asyncio.gather(node_status(), port_open(self.tts_port), port_open(self.stt_port))
         was = (node.up, node.status.get("busy"), node.tts, node.stt)
         node.up, node.status = status is not None, status or node.status
@@ -125,6 +144,7 @@ class Orchestrator:
         node.tts, node.stt = tts and not busy, stt and not busy
         if node.up:
             node.seen = time.time()
+        node.loaded = await loaded_models()
         now = (node.up, node.status.get("busy"), node.tts, node.stt)
         if now != was:
             log.info("%s: %s, voice %s, hearing %s", node.name,
@@ -197,6 +217,7 @@ class Orchestrator:
             "order": [n.name for n in order],
             "llm_pool": self.llm_order,
             "llm_model": self.model,
+            "llm_loaded": bool(order) and order[0].ready,
             "preload": {"on": self.preload, **self.habits.summary(datetime.datetime.now())},
             "voice": bool(voice),
             "voice_to": voice[0] if voice else None,
@@ -210,6 +231,7 @@ class Orchestrator:
                     "busy": n.status.get("busy"),
                     "seen": n.seen,
                     "model": n.status.get("model"),
+                    "loaded": n.loaded,
                     "switching_to": n.status.get("switching_to"),
                 } for n in self.nodes.values()
             },

@@ -30,6 +30,7 @@ python3 benchmark.py http://localhost:11434
 - **A new `LLM_MODEL`** is downloaded by each machine while the old one keeps answering.
 - **Written-out tool calls:** Gemma sometimes writes `add_todo{item: "milk"}` as text and then claims it's done. On `/api/chat` this is turned into a real tool call. If the call was already made, only the text is removed, so nothing runs twice.
 - **Memory:** a caller's `keep_alive` is ignored. `OLLAMA_KEEP_ALIVE` in `node/.env` decides how long a model stays loaded.
+- **Loaded or not:** `llm_loaded` in `/orchestrator/status` says whether the machine that gets the next chat has the shared model in GPU memory. The Discord bot shows it as online or away.
 - **Usual hours:** it learns when you use her and loads the shared model 10 minutes before, on the first machine of `LLM_NODES`, then keeps it loaded until the hour is over. It needs a week first. An hour is usual if you used her then on half of the last four same weekdays (at least twice) or on half of the last 14 days. It never does this while the machine is busy or has another model loaded. Only dates and hours are kept, in `data/habits.json`. `/orchestrator/status` shows them under `preload`. Delete the file to start over.
 - **Changing models** (pull, delete, create) is refused from the network. Do it on the machine: `docker compose exec ollama ollama pull <model>` in `node/`.
 
