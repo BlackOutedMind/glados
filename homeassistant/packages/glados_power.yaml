@@ -72,7 +72,7 @@ script:
               words: [playstation, "3", three]
               entity: "{{ integration_entities('ps3') | select('match', 'media_player\\.') | first | default('') }}"
               # Remove this line if your firmware has no Wake On LAN: then she says that she can't turn it on.
-              # The firmware's name can't tell, since webMAN calls PEX "CEX".
+              # The firmware's name isn't checked, since not every webMAN version tells PEX from CEX.
               start: script.glados_ps3_wake
               confirm: true
       - variables:
