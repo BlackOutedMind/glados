@@ -570,6 +570,18 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
         done = [{"role": "user", "content": "Creep on Spotify"}, toolcalls.as_message([(play, {"query": "Creep"})]), {"role": "tool", "content": "Playing."}]
         self.assertIsNone(toolcalls.Offer({"tools": tools, "messages": done}).song)
 
+    async def test_playing_is_not_requesting(self):
+        watch, request = "script__glados_watch_show", "script__glados_request_media"
+        tools = [{"function": {"name": n, "parameters": {"properties": {"kind": {"type": "string"}}}}} for n in (watch, request)]
+        wrong = {"title": "Fargo", "kind": "movie", "seasons": "2"}
+        for asked, plays in {"play the movie Fargo": True, "Hey GLaDOS, I want to watch season 2 of Fargo": True, "Ana: put on Fargo\n(Answer in English.)": True,
+                             "get the movie Fargo": False, "I want to watch Fargo, so download it": False, "yes": False}.items():
+            with self.subTest(asked):
+                offer = toolcalls.Offer({"tools": tools, "messages": [{"role": "user", "content": asked}]})
+                whole = await toolcalls.fix_whole({"message": toolcalls.as_message([(request, wrong)])}, offer)
+                self.assertEqual([(c["function"]["name"], c["function"]["arguments"]) for c in whole["message"]["tool_calls"]],
+                                 [(watch, {"show": "Fargo", "kind": "movie", "season": 2}) if plays else (request, wrong)])
+
     async def test_receiver_by_any_name(self):
         off, script = "intent__HassTurnOff", "script__glados_receiver_power"
         tools = [{"function": {"name": off, "parameters": {"properties": {"name": {"type": "string"}, "domain": {"type": "array"}}}}},

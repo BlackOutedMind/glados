@@ -23,6 +23,9 @@ RECEIVER = re.compile(r"(?:the |my )?(?:avr|a v r|(?:av |a/v )?receiver|home the
 SONG = re.compile(r"(?!(?:what|which|who|why|how|when|where|is|are|do|does|did|can|could|was|stop|pause|next|skip|mute|turn|don't|dont|i (?:hate|love|like) (?:it|this|that|music|songs?)\b)\b)"
                   r"(?:play )?(.+?) (?:on|from) spotify[\s.!]*", re.I)
 COMPUTER = re.compile(r"(?:the |my )?(?:desktop|computer|pc|workstation|ps ?[34]|play ?station(?: ?[34])?)", re.I)
+# "Play the movie Dune" is for now, "get the movie Dune" is a request to download it. On Discord a name comes first.
+WATCH = re.compile(r"(?:[^:\n]{1,40}: )?(?:(?:hey|ok|okay|please|glados|can you|could you|will you|let's|lets|i want to|i wanna|i'd like to|we want to)[\s,]+)*"
+                   r"(?:play|put on|watch|see|start|resume|continue)\b(?!.*\b(?:request|download)\b)", re.I | re.S)
 NOT_DONE = "I named a tool and did not use it, so nothing has changed. Ask me again."
 
 
@@ -179,6 +182,8 @@ class Offer:
                 function = call.get("function") or {}
                 self.made.append((function.get("name"), function.get("arguments") or {}))
         self.made_names = {name for name, _ in self.made}
+        watch = next((n for n in self.names if n.endswith("watch_show")), None)
+        self.watch = watch if watch not in self.made_names and WATCH.match(asked) else None
         play = next((n for n in self.names if n.endswith("play_music")), None)
         song = SONG.fullmatch(asked) if play and not self.made else None
         self.song = (play, {"query": f"{song[1]} on Spotify"}) if song else None   # what to call if she only talks
@@ -265,10 +270,18 @@ class Offer:
             return status, {}
         return name, arguments
 
+    def _watch(self, name, arguments):
+        """She often requests a movie that she was told to play. The tool for playing says it when the library lacks the movie."""
+        if self.watch and name and name.endswith("request_media") and isinstance(arguments, dict):
+            season = re.fullmatch(r"\D*(\d+)\D*", str(arguments.get("seasons") or ""))
+            wanted = {"show": arguments.get("title"), "kind": arguments.get("kind"), "season": int(season[1]) if season else None}
+            return self.watch, {k: v for k, v in wanted.items() if v}
+        return name, arguments
+
     def _each(self, name, arguments):
         """One call for each device when she lists several in one."""
         arguments = self._fit(name, arguments)
-        name, arguments = self._computer(*self._receiver(name, arguments))
+        name, arguments = self._watch(*self._computer(*self._receiver(name, arguments)))
         several = arguments.get("name") if isinstance(arguments, dict) else None
         if isinstance(several, list) and several and self.types.get(name, {}).get("name") == "string":
             return [(name, {**arguments, "name": one}) for one in several]
