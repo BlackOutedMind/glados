@@ -1,6 +1,6 @@
 # Home Assistant
 
-Makes her the voice assistant, and gives her the to-do lists, music, the weather forecast, the receiver and shows on a Fire TV. Tested with Home Assistant 2026.12.2.
+Makes her the voice assistant, and gives her the to-do lists, music, the weather forecast, the receiver, shows on a Fire TV, and power for computers and consoles. Tested with Home Assistant 2026.12.2.
 
 ## Voice and chat
 
@@ -97,6 +97,45 @@ She says Grafana's critical alerts out loud between 9:00 and 22:00, on the first
 
    and in the bot's `.env`: `ALERT_SPEAK_URL=http://192.168.1.110:8123/api/webhook/<random text>`. Anyone on your network who knows it can make her talk.
 3. Check the configuration, restart Home Assistant, and recreate the bot with `docker compose up -d`.
+
+## Computers and consoles
+
+She turns the desktop, a PlayStation 4 and a PS3 on and off, and says which are on. Before she shuts down the desktop or the PS3 she asks, and only a second request within two minutes does it. The question is kept in Home Assistant, not left to the model.
+
+| | On | Off |
+|---|---|---|
+| Desktop | Wake on LAN, over the network cable | Shuts down over SSH, with a key that can do nothing else |
+| PlayStation 4 | Only from rest mode | Goes to rest mode |
+| PS3 with webMAN MOD | Only with a startup script that works for your model | Shuts down |
+| PS3 without it | No | No |
+
+**The desktop**
+
+1. In its BIOS, turn on Wake on LAN (often "Power on by PCI-E"), and turn off "ErP" or "Deep Sleep".
+2. In Home Assistant's config folder, make the key: `ssh-keygen -t ed25519 -N "" -C glados-power -f .ssh/glados_power` (create `.ssh` first, with `chmod 700`).
+3. Add [`hosts/desktop/glados-power.nix`](../hosts/desktop/glados-power.nix) to NixOS, with the network interface and the text of `glados_power.pub`, and run `sudo nixos-rebuild switch`.
+4. In `secrets.yaml`, with the address that `ip link` shows for that interface:
+
+   ```yaml
+   glados_desktop_mac: "<MAC address>"
+   ```
+
+**The PlayStation 4**
+
+1. On the console, under Settings > Power Save Settings > Set Features Available in Rest Mode, turn on **Stay Connected to the Internet** and **Enable Turning On PS4 from Network**.
+2. In Home Assistant, add **Sony PlayStation 4** and follow it. It needs the PS4 Second Screen app on a phone once, and the code under Settings > Mobile App Connection Settings > Add Device.
+
+**The PS3**
+
+This needs custom firmware or PS3HEN with webMAN MOD, and the [PlayStation 3 integration](https://github.com/SDR3078/ps3-home-assistant). Turning it off works with that alone. To turn it on, its setup asks for a script of yours: Wake on LAN for consoles whose firmware has it (PEX, DEX), or for a slim or super slim with "Control for HDMI" on, one that switches the TV or receiver to its input. Without a script, she says that she can't start it.
+
+**Then**
+
+1. Copy `packages/glados_power.yaml` to the `packages` folder (steps 1 and 2 under Music). Your devices and what you call them are in it. Remove what you don't have.
+2. Check the configuration, and restart Home Assistant. It has to run with Docker's host network, or the wake signal doesn't leave the container.
+3. Under Settings > Voice assistants > Expose, expose the scripts **Computer and console power** and **Computers and consoles**. Don't expose `switch.glados_desktop`, the PlayStations or **GLaDOS power signal**, or she can skip the question.
+
+`prompt.md` has two lines about this. Leave them out if you don't set this up. Chat and Discord use the same scripts through `todo/`. The servers aren't in the list, because she runs on them.
 
 ## Music
 

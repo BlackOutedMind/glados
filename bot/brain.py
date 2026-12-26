@@ -71,7 +71,7 @@ TOOLS = [
 MEME_TOOL = tool("play_meme", "Play one of the server's memes when it fits the moment or they ask for it.", ["meme"],
                  meme=text("Its title or trigger from the list"))
 MINECRAFT_TOOL = tool("minecraft_status", "Ask how the Minecraft server and its reactor are doing.")
-# The owner's own todo list, the receiver and the weather at their home, only for the people in TODO_USERS. Same names as in todo/server.py.
+# The owner's own todo list, receiver, computers and consoles, and the weather at their home, only for the people in TODO_USERS. Same names as in todo/server.py.
 _ITEM = "A few words of the task, as they said them"
 _CATEGORY = "Leave out unless they named one, such as Home, Work, Projects or Errands"
 TODO_TOOLS = [
@@ -95,6 +95,11 @@ TODO_TOOLS = [
          "Bad' or 'quero ver Alien'. Turns on the receiver and opens Jellyfin by itself. Not for music.",
          show=text("The title in their own words. Leave out if they named none"),
          season=number("Only if they named one"), episode=number("Only if they named one")),
+    tool("device_power", "Turn a computer or a game console at their home on or off. For 'turn on my computer', 'turn off the PS4' or "
+         "'desliga meu pc'. Not for the receiver. If it asks whether to really shut it down, ask them, and call it again only after "
+         "they say yes.", ["device", "power"], device=text("The computer or console, such as desktop or PS4"),
+         power=text("on or off", enum=["on", "off"])),
+    tool("device_status", "Read which computers and game consoles at their home are on. For 'is my computer on?' or 'o PS4 tá ligado?'."),
 ]
 # In direct messages with the same people, music means the receiver at home, and she can reach the rest of the house.
 HOME_TOOLS = [
@@ -107,7 +112,7 @@ HOME_TOOLS = [
          "are sure and they say yes, call it again with the same number.", level=number("The number they said"),
          change=text("For louder, quieter, mute and unmute. Leave out when they said a number", enum=["up", "down", "mute", "unmute"])),
     tool("control_home", "Control or ask about the lights and other devices at their home. For 'turn off the bedroom lights', 'couch light "
-         "to 15% and warm' or 'apaga tudo'. Not for music, the receiver, the weather or tasks. Without a room, as in 'lights off', they mean "
+         "to 15% and warm' or 'apaga tudo'. Not for music, the receiver, computers, consoles, the weather or tasks. Without a room, as in 'lights off', they mean "
          "the whole house.", ["request"],
          request=text("Everything they want done, in one full English sentence with the lights or rooms they named")),
 ]

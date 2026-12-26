@@ -62,7 +62,8 @@ More settings in `.env`, if she needs them: `JELLYFIN_URL` (http://192.168.1.140
 ## Good to know
 
 - `list_inputs`, `switch_receiver` and `receiver_power` use the scripts under Receiver in `homeassistant/README.md`. Without them she says that the inputs are unknown.
-- `watch_show` starts shows, see below.
+- `watch_show` starts shows, see above.
+- `device_power` and `device_status` use the scripts under Computers and consoles there.
 - The service also has `get_weather`, which reads the forecast from the script under Weather in `homeassistant/README.md`. Without that script she says the weather is unknown.
 - If Home Assistant or this service is off, she says that the list can't be reached.
 - Every to-do list in Home Assistant is a category here, a shopping list too.

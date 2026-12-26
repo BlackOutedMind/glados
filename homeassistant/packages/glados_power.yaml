@@ -1,0 +1,232 @@
+# Lets her turn computers and consoles on and off, and say which are on.
+# todo/server.py runs these scripts too, for chat and Discord.
+# Copy to <Home Assistant config>/packages/. See homeassistant/README.md, which also covers the desktop's and the consoles' own settings.
+#
+# The devices are in the "devices" list of glados_device_power. To add one, give it:
+#   words    what you call it. Every word you say has to be in one of these, and more than one device that fits is a question for you.
+#   entity   something in Home Assistant that is on or off and can be turned on
+#   shutdown a shell_command that turns it off. Without one, the entity itself is turned off.
+#   confirm  whether she asks before turning it off
+# The servers she runs on are left out on purpose. She couldn't turn them on again.
+
+# Sends the wake signal to the desktop, and pings it to know whether it is on.
+switch:
+  - platform: wake_on_lan
+    name: GLaDOS desktop
+    mac: !secret glados_desktop_mac
+    host: 192.168.1.90
+    broadcast_address: 192.168.1.255
+
+# The desktop runs only its shutdown for this key, whatever is asked (hosts/desktop/glados-power.nix).
+shell_command:
+  glados_desktop_off: >-
+    ssh -i /config/.ssh/glados_power -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new
+    -o UserKnownHostsFile=/config/.ssh/glados_known_hosts glados-power@192.168.1.90 poweroff
+
+# What she last asked about, as "desktop 1766700000". Kept here and not left to the model, which could claim that somebody said yes.
+input_text:
+  glados_power_question:
+    name: GLaDOS power question
+    initial: ""
+
+script:
+  glados_device_power:
+    alias: Computer and console power
+    description: >-
+      Turns a computer or a game console on or off, for "turn on my computer", "shut down the desktop" or "turn off the PS4".
+      Not for lights, TVs or the receiver. Tell the user the returned message.
+    mode: queued
+    fields:
+      device:
+        name: Device
+        description: The computer or console in the user's own words, such as desktop or PS4.
+        example: desktop
+        required: true
+        selector:
+          text:
+      power:
+        name: Power
+        description: on or off.
+        example: "on"
+        required: true
+        selector:
+          select:
+            options: ["on", "off"]
+    sequence:
+      - variables: &devices
+          devices:
+            desktop:
+              words: [desktop, computer, pc, workstation, tower]
+              entity: switch.glados_desktop
+              shutdown: shell_command.glados_desktop_off
+              confirm: true
+            PlayStation 4:
+              words: [playstation, "4", four]
+              entity: "{{ integration_entities('ps4') | select('match', 'media_player\\.') | first | default('') }}"
+              confirm: false
+            PS3:
+              words: [playstation, "3", three]
+              entity: "{{ integration_entities('ps3') | select('match', 'media_player\\.') | first | default('') }}"
+              confirm: true
+      - variables:
+          asked: "{{ device | default('', true) | string | trim }}"
+          wanted: "{{ {'on': 'start', 'true': 'start', 'off': 'end', 'false': 'end'}.get(power | default('') | string | lower | trim, '') }}"
+          found: >-
+            {%- set filler = ['the', 'a', 'my', 'please', 'console', 'game', 'gaming', 'system', 'video'] -%}
+            {%- set text = asked | lower | regex_replace('\\bplay station', 'playstation') | regex_replace('\\bps\\s*(?=\\d|\\b)', 'playstation ') -%}
+            {%- set said = text | regex_findall('[^\\W\\d_]+|\\d+') | reject('in', filler) | list -%}
+            {%- set fits = namespace(all=[]) -%}
+            {%- for name, d in devices.items() if said and said | reject('in', d.words | map('string') | list) | list | length == 0 -%}
+              {%- set fits.all = fits.all + [name] -%}
+            {%- endfor -%}
+            {#- "The PlayStation" is the one that is set up, if there is only one. -#}
+            {%- set usable = namespace(all=[]) -%}
+            {%- for name in fits.all if states[devices[name].entity or 'x.x'] -%}
+              {%- set usable.all = usable.all + [name] -%}
+            {%- endfor -%}
+            {{ usable.all or fits.all }}
+      - variables:
+          name: "{{ found[0] if found | length == 1 else '' }}"
+          # Every key is always there, so that the steps below need no checks.
+          chosen: >-
+            {%- set d = devices[name] if name else {} -%}
+            {{ {'entity': d.entity | default(''), 'shutdown': d.shutdown | default(''), 'confirm': d.confirm | default(true)} }}
+          state: "{{ states(chosen.entity) if name and chosen.entity else 'missing' }}"
+          problem: >-
+            {%- if found | length > 1 -%}
+              Nothing was changed yet. The last words of your answer must be this question, with nothing after it: Do you mean the {{ found | join(' or the ') }}?
+            {%- elif not name -%}
+              There is no computer or console called "{{ asked }}" that can be turned on or off. Nothing was changed. There are: {{ devices | join(', ') }}.
+            {%- elif not wanted -%}
+              Nothing was changed. The last words of your answer must be this question: Should the {{ name }} be on or off?
+            {%- elif state in ['missing', 'unavailable'] or not states[chosen.entity] -%}
+              The {{ name }} is not set up in Home Assistant. Nothing was changed.
+            {%- elif state == 'unknown' and wanted == 'end' -%}
+              The {{ name }} does not answer, so it is probably already off, or not on the network. Nothing was changed.
+            {%- elif state != 'unknown' and (state == 'off') == (wanted == 'end') -%}
+              The {{ name }} is already {{ 'off' if wanted == 'end' else 'on' }}.
+            {%- elif wanted == 'start' and chosen.entity.startswith('media_player.') and not (state_attr(chosen.entity, 'supported_features') | int(0)) // 128 % 2 -%}
+              The {{ name }} can be turned off from here, but not on, because Home Assistant has no way to start it. Nothing was changed.
+            {%- endif -%}
+      - &stop_on_problem
+        if: "{{ problem | trim != '' }}"
+        then:
+          - variables:
+              result:
+                message: "{{ problem | trim }}"
+          - stop: Nothing to do
+            response_variable: result
+
+      # Turning these off loses what isn't saved, and words are misheard. So the first request only asks, and the same request
+      # turns it off if it comes within two minutes. One that comes at once is from the model itself, not an answer from a person.
+      # The orchestrator also stops her from repeating it before somebody has spoken again.
+      - variables:
+          question: "{{ states('input_text.glados_power_question').rpartition(' ') }}"
+          age: "{{ as_timestamp(now()) - question[2] | float(0) if question[0] == name else 9999 }}"
+          problem: >-
+            {%- if wanted == 'end' and chosen.confirm and not 3 <= age <= 120 -%}
+              The {{ name }} is still on, nothing was changed yet. Anything unsaved on it would be lost. The last words of your answer must be this question, with nothing after it: Should I really shut down the {{ name }}?
+            {%- endif -%}
+      - if: "{{ problem | trim != '' and age > 120 }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.glados_power_question
+            data:
+              value: "{{ name }} {{ as_timestamp(now()) | int }}"
+      - *stop_on_problem
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.glados_power_question
+        data:
+          value: ""
+
+      - variables:
+          answer:
+            returncode: "{{ 1 if wanted == 'end' and chosen.shutdown else 0 }}"     # until the command says otherwise
+      - choose:
+          - conditions: "{{ wanted == 'end' and chosen.shutdown != '' }}"
+            sequence:
+              - action: "{{ chosen.shutdown }}"
+                response_variable: answer
+                continue_on_error: true
+        default:
+          # Started on its own, because the PS3's integration only returns once the console has started.
+          - action: script.turn_on
+            target:
+              entity_id: script.glados_power_send
+            data:
+              variables:
+                entity: "{{ chosen.entity }}"
+                action: "{{ 'turn_on' if wanted == 'start' else 'turn_off' }}"
+      # A computer needs up to a minute to start. That is too long to keep somebody waiting for an answer.
+      - if: "{{ answer.returncode == 0 }}"
+        then:
+          - repeat:
+              sequence:
+                - delay: 1
+                - action: homeassistant.update_entity
+                  data:
+                    entity_id: "{{ chosen.entity }}"
+                  continue_on_error: true
+              until: "{{ repeat.index >= 8 or (has_value(chosen.entity) and is_state(chosen.entity, 'off') == (wanted == 'end')) }}"
+      - variables:
+          result:
+            message: >-
+              {%- set reached = has_value(chosen.entity) and is_state(chosen.entity, 'off') == (wanted == 'end') -%}
+              {%- if answer.returncode != 0 -%}
+                The {{ name }} did not accept the shutdown. It is still on.
+              {%- elif reached -%}
+                The {{ name }} is now {{ 'off' if wanted == 'end' else 'on' }}.
+              {%- elif wanted == 'end' -%}
+                The {{ name }} was told to turn off, but it still answers. It may need a moment.
+              {%- elif state == 'unknown' -%}
+                The {{ name }} was sent the signal to start, but it does not answer. If it was turned off completely instead of left in rest mode, only its own button or controller can start it.
+              {%- else -%}
+                The {{ name }} was sent the signal to start. It does not answer yet, which can take a minute.
+              {%- endif -%}
+      - stop: Done
+        response_variable: result
+
+  # Only for the script above. Don't expose it to Assist: it doesn't ask first.
+  glados_power_send:
+    alias: GLaDOS power signal
+    mode: parallel
+    sequence:
+      - action: "homeassistant.{{ action }}"
+        target:
+          entity_id: "{{ entity }}"
+
+  glados_device_status:
+    alias: Computers and consoles
+    description: >-
+      Reads which computers and game consoles are on, for "is my computer on?" or "is the PS4 still running?". Takes no arguments.
+      Changes nothing. Tell the user the returned message.
+    mode: queued
+    sequence:
+      - variables: *devices
+      - action: homeassistant.update_entity
+        data:
+          entity_id: "{{ devices.values() | selectattr('entity', 'defined') | map(attribute='entity') | select | list }}"
+        continue_on_error: true
+      - variables:
+          result:
+            message: >-
+              {%- set question = states('input_text.glados_power_question').rpartition(' ') -%}
+              {%- if question[0] and as_timestamp(now()) - question[2] | float(0) <= 120 -%}
+                The {{ question[0] }} is still on, nothing was changed yet. The last words of your answer must be this question, with nothing after it: Should I really shut down the {{ question[0] }}?
+              {%- else -%}
+                {%- for name, d in devices.items() -%}
+                  {%- set state = states(d.entity) if d.entity | default('') else 'missing' -%}
+                  {%- if state in ['missing', 'unavailable'] or not states[d.entity] %} The {{ name }} is not set up in Home Assistant.
+                  {%- elif state == 'unknown' %} The {{ name }} does not answer, so it is probably off.
+                  {%- elif state == 'off' %} The {{ name }} is off.
+                  {%- else %} The {{ name }} is on{% if state_attr(d.entity, 'media_title') %}, running {{ state_attr(d.entity, 'media_title') }}{% endif %}.
+                  {%- endif -%}
+                {%- endfor -%}
+              {%- endif -%}
+      - variables:
+          result:
+            message: "{{ result.message | trim }}"
+      - stop: Done
+        response_variable: result
