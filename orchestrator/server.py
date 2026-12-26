@@ -35,6 +35,7 @@ HOP_HEADERS = {"host", "connection", "keep-alive", "transfer-encoding", "upgrade
 ROOM_TO_ANSWER = 1024       # tokens. Without them a tool call is cut off halfway, and nothing happens
 LETTERS_PER_TOKEN = 3.5     # Gemma's are 3.9 to 4.1 in English. Less is on the safe side
 GIVE_ARGUMENTS = "You only named that tool. Give the arguments that carry out my last request, as JSON."
+SILENT_POLLS = 3            # a voice service that takes connections but doesn't answer this often counts as off
 KEEP_LOADED = datetime.timedelta(minutes=15)   # renewed for as long as a usual hour lasts
 WEB = Path(__file__).with_name("web")
 
@@ -60,6 +61,20 @@ def forget(messages, tools, num_ctx):
     return kept if starts and start != starts[0] else messages
 
 
+async def timed(lines, name):
+    """The lines of an answer from Ollama. Notes in the log how long each part of it took."""
+    async for line in lines:
+        yield line
+        if b'"done":true' in line:
+            try:
+                took = json.loads(line)
+                log.info("Chat: %s loaded %.1f s, read %.1f s (%d tokens), wrote %.1f s (%d tokens)", name,
+                         took.get("load_duration", 0) / 1e9, took.get("prompt_eval_duration", 0) / 1e9, took.get("prompt_eval_count", 0),
+                         took.get("eval_duration", 0) / 1e9, took.get("eval_count", 0))
+            except (ValueError, TypeError, AttributeError):
+                pass
+
+
 class Node:
     def __init__(self, name, host):
         self.name, self.host = name, host
@@ -67,6 +82,7 @@ class Node:
         self.loaded = []      # the models in its GPU memory
         self.seen = None      # when it last answered
         self.up = self.tts = self.stt = False
+        self.silent, self.answered = {}, set()   # voice ports: polls in a row without an answer, and which ones ever gave one
 
     @property
     def free(self):
@@ -110,12 +126,17 @@ class Orchestrator:
 
     async def poll(self, node):
         async def port_open(port):
+            """Whether a voice service answers. Android freezes apps, and a frozen one still takes connections."""
             try:
-                _, writer = await asyncio.wait_for(asyncio.open_connection(node.host, port), 1.5)
-                writer.close()
-                return True
-            except (OSError, asyncio.TimeoutError):
-                return False
+                answers = await asyncio.wait_for(speech.answers((node.host, port)), 1.5)
+            except asyncio.TimeoutError:   # before OSError, which it also is
+                node.silent[port] = node.silent.get(port, 0) + 1
+                return node.silent[port] < SILENT_POLLS and port in node.answered   # it may just be working hard
+            except OSError:
+                answers = False
+            node.silent[port] = 0
+            (node.answered.add if answers else node.answered.discard)(port)
+            return answers
 
         async def node_status():
             try:
@@ -325,7 +346,7 @@ class Orchestrator:
                     await response.prepare(request)
                     chunks = upstream.content.iter_any()
                     if offer and upstream.status == 200:
-                        chunks = toolcalls.fix_stream(upstream.content, offer)
+                        chunks = toolcalls.fix_stream(timed(upstream.content, node.name), offer)
                     try:
                         async for chunk in chunks:
                             await response.write(chunk)

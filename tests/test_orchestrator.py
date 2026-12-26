@@ -28,7 +28,8 @@ try:
     from wyoming.client import AsyncTcpClient
     from wyoming.error import Error
     from wyoming.server import AsyncEventHandler, AsyncServer
-    from wyoming.tts import Synthesize
+    from wyoming.info import Describe, Info
+    from wyoming.tts import Synthesize, SynthesizeChunk, SynthesizeStart, SynthesizeStop, SynthesizeStopped
     import av  # noqa: F401  (speech.py needs it)
 except ImportError:
     raise unittest.SkipTest("orchestrator/requirements.txt is not installed")
@@ -54,9 +55,9 @@ node = load("node_server", ROOT / "node" / "server.py")
 class FakeVoice:
     """A stand-in voice node that says 0.1s of silence and hears how many bytes it got, and in which language."""
 
-    def __init__(self, busy=False, delay=0):
-        self.busy, self.delay = busy, delay
-        self.asked = 0
+    def __init__(self, busy=False, delay=0, frozen=False, dies_at=None):
+        self.busy, self.delay, self.frozen, self.dies_at = busy, delay, frozen, dies_at
+        self.asked, self.texts = 0, []
         self.style = None
 
     async def start(self, case):
@@ -66,6 +67,11 @@ class FakeVoice:
             heard, language = 0, None
 
             async def handle_event(self, event):
+                if voice.frozen:
+                    return True
+                if Describe.is_type(event.type):
+                    await self.write_event(Info().event())
+                    return True
                 if voice.busy:
                     await self.write_event(Error(text="This machine is busy: gaming", code="busy").event())
                     return False
@@ -73,6 +79,10 @@ class FakeVoice:
                     asked = Synthesize.from_event(event).voice
                     voice.style = asked and asked.name
                     voice.asked += 1
+                    voice.texts.append(Synthesize.from_event(event).text)
+                    if voice.asked == voice.dies_at:
+                        await self.write_event(AudioStart(rate=44100, width=2, channels=1).event())
+                        return False
                     await asyncio.sleep(voice.delay)
                     await self.write_event(AudioStart(rate=44100, width=2, channels=1).event())
                     await self.write_event(AudioChunk(rate=44100, width=2, channels=1, audio=b"\0\0" * 4410).event())
@@ -111,18 +121,36 @@ class Speech(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await client.get("/ui/tts?text=Hi&style=nonsense")).status, 200)
         self.assertIsNone(good.style)
 
-    async def test_a_slow_node_is_passed_over_and_then_avoided(self):
-        slow, quick = FakeVoice(delay=0.6), FakeVoice()
+    def setUp(self):
+        speech.too_slow.clear()
+
+    async def test_a_slow_node_gets_help_and_is_then_avoided(self):
+        slow, quick = FakeVoice(delay=5), FakeVoice()
         client = await self.client(await slow.start(self), await quick.start(self))
-        with unittest.mock.patch.object(speech, "FIRST_SOUND_SECONDS", 0.2):
+        with unittest.mock.patch.object(speech, "PATIENCE_SECONDS", 0.2):
             for _ in range(2):
-                self.assertEqual((await client.post("/v1/audio/speech", json={"input": "Hello."})).status, 200)
+                self.assertEqual((await asyncio.wait_for(client.post("/v1/audio/speech", json={"input": "Hello."}), 2)).status, 200)
         self.assertEqual((slow.asked, quick.asked), (1, 2))
+
+    async def test_the_slow_node_may_still_win(self):
+        first, second = FakeVoice(delay=0.8), FakeVoice(delay=5)
+        client = await self.client(await first.start(self), await second.start(self))
+        with unittest.mock.patch.object(speech, "PATIENCE_SECONDS", 0.2), unittest.mock.patch.object(speech, "PATIENCE_PER_LETTER", 0):
+            self.assertEqual((await asyncio.wait_for(client.post("/v1/audio/speech", json={"input": "Hello."}), 2)).status, 200)
+        self.assertEqual((first.asked, second.asked), (1, 1))
 
     async def test_the_last_node_may_take_its_time(self):
         client = await self.client(await FakeVoice(delay=0.6).start(self))
-        with unittest.mock.patch.object(speech, "FIRST_SOUND_SECONDS", 0.2):
+        with unittest.mock.patch.object(speech, "PATIENCE_SECONDS", 0.2):
             self.assertEqual((await client.post("/v1/audio/speech", json={"input": "Hello."})).status, 200)
+
+    async def test_a_node_that_dies_halfway_is_replaced(self):
+        dying, good = FakeVoice(dies_at=2), FakeVoice()
+        client = await self.client(await dying.start(self), await good.start(self))
+        response = await client.post("/v1/audio/speech", json={"input": "This is the first one. And this is the second."})
+        with wave.open(io.BytesIO(await response.read())) as w:
+            self.assertEqual(w.getnframes(), 2 * 4410)
+        self.assertEqual(good.texts, ["And this is the second."])
 
     async def test_offline_says_why(self):
         for client in (await self.client(await FakeVoice(busy=True).start(self)), await self.client()):
@@ -165,13 +193,41 @@ class Speech(unittest.IsolatedAsyncioTestCase):
             await client.write_event(event)
         return client
 
-    async def test_wyoming_speech_is_silent_when_offline(self):
-        client = await self.wyoming(speech.TtsServer, [], Synthesize(text="Hello.").event())
-        audio = b""
-        while not AudioStop.is_type((event := await client.read_event()).type):
+    async def test_wyoming_says_when_offline(self):
+        # Never silence instead: Home Assistant would keep it and play it for the same sentence from then on.
+        for events in ([Synthesize(text="Hello.").event()],
+                       [SynthesizeStart().event(), SynthesizeChunk(text="Hello.").event(), SynthesizeStop().event()]):
+            client = await self.wyoming(speech.TtsServer, [], *events)
+            self.assertEqual(Error.from_event(await client.read_event()).code, "voice-offline")
+
+    async def test_wyoming_speaks_while_she_is_still_thinking(self):
+        voice = FakeVoice()
+        client = await self.wyoming(speech.TtsServer, [await voice.start(self)], SynthesizeStart().event())
+        for part in ("Oh. It's", " 3.5 degrees outside", ". Wear a", " coat"):
+            await client.write_event(SynthesizeChunk(text=part).event())
+        self.assertTrue(AudioStart.is_type((await asyncio.wait_for(client.read_event(), 2)).type))
+        self.assertEqual(voice.texts, ["Oh. It's 3.5 degrees outside."])
+        await client.write_event(SynthesizeChunk(text=", will you?").event())
+        await client.write_event(Synthesize(text="Oh. It's 3.5 degrees outside. Wear a coat, will you?").event())
+        await client.write_event(SynthesizeStop().event())
+        kinds, frames = [], 0
+        while not SynthesizeStopped.is_type((event := await asyncio.wait_for(client.read_event(), 2)).type):
+            kinds.append(event.type)
             if AudioChunk.is_type(event.type):
-                audio += AudioChunk.from_event(event).audio
-        self.assertEqual(audio, b"\0\0" * 4410)
+                frames += len(AudioChunk.from_event(event).audio) // 2
+        self.assertEqual(voice.texts[1:], ["Wear a coat, will you?"])
+        self.assertEqual((kinds.count("audio-start"), kinds.count("audio-stop"), kinds[-1]), (0, 1, "audio-stop"))
+        self.assertAlmostEqual(frames, 2 * 4410 + 0.3 * 44100, delta=5)
+
+    def test_pieces(self):
+        text = "1. Buy the milk. Yes! Then:\n```\nprint(1). Now go on.\n\nx\n```\nDone with that. Bye"
+        whole = speech.Pieces()
+        expected = [*whole.add(text), *whole.rest()]
+        self.assertEqual(expected, ["1. Buy the milk.", "Yes! Then:\n```\nprint(1). Now go on.\n\nx\n```", "Done with that.", "Bye"])
+        bits, found = speech.Pieces(), []
+        for letter in text:
+            found += bits.add(letter)
+        self.assertEqual([*found, *bits.rest()], expected)
 
     async def test_wyoming_beeps_after_a_question(self):
         lengths = []
@@ -282,12 +338,19 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.ollama.requests, [])
 
     async def test_a_phone_that_only_speaks(self):
-        host, port = await FakeVoice().start(self)
+        voice = FakeVoice()
+        host, port = await voice.start(self)
         o = orchestrator.Orchestrator({"NODES": f"tesla=127.0.0.2,phone={host}", "LLM_NODES": "tesla",
                                        "VOICE_NODES": "phone,tesla", "NODE_HTTP_PORT": "1", "NODE_TTS_PORT": str(port),
                                        "NODE_STT_PORT": "1", "PERSONA_DIR": str(ROOT / "persona"),
                                        "HABITS_FILE": str(Path(self.folder.name) / "none.json")})
         o.http = self.o.http
+        await o.poll(o.nodes["phone"])
+        voice.frozen = True   # by Android. It still takes connections
+        for expected in (True, True, False, False):
+            await o.poll(o.nodes["phone"])
+            self.assertEqual(bool(o.tts_addresses()), expected)
+        voice.frozen = False
         await o.poll(o.nodes["phone"])
         self.assertEqual(o.tts_addresses(), [(host, port)])
         self.assertEqual(o.stt_addresses(), [])
