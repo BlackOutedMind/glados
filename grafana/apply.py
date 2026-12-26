@@ -108,6 +108,12 @@ def apply_alerts(grafana, rules, alerts_url, token, ignore):
     return source["name"]
 
 
+def other_rules(grafana):
+    """[(title, severity)] of the rules that aren't from here."""
+    return [(r["title"], (r.get("labels") or {}).get("severity") or "none")
+            for r in grafana.call("GET", "/api/v1/provisioning/alert-rules") if r["folderUID"] != FOLDER]
+
+
 def reader_token(grafana):
     """A new token that can only look, or None if there is one already. Grafana shows a token only once."""
     found = grafana.call("GET", f"/api/serviceaccounts/search?query={READER}")["serviceAccounts"]
@@ -133,6 +139,13 @@ def main():
         sys.exit("Set GRAFANA_URL and ALERT_TOKEN.")
     user = os.environ.get("GRAFANA_USER") or input("Grafana administrator [admin]: ").strip() or "admin"
     grafana = Grafana(url, user, os.environ.get("GRAFANA_PASSWORD") or getpass.getpass("Password: "))
+
+    if others := other_rules(grafana):
+        print("Grafana already has these alert rules. They stay, and the critical ones will go to her too:")
+        print("\n".join(f"  {title} (severity: {severity})" for title, severity in others))
+    print("These will be added or updated:\n" + "\n".join(f"  {r['title']}" for r in rules))
+    if input("Go on? [y/N] ").strip().lower() not in ("y", "yes"):
+        sys.exit("Nothing was changed.")
 
     source = apply_alerts(grafana, rules, os.environ.get("ALERTS_URL") or "http://192.168.1.110:8772/alerts", token, ignore)
     print(f'{len(rules)} critical alerts are in the folder "{NAME}", measured by {source}, and go to her.')
