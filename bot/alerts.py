@@ -92,6 +92,7 @@ class Alerts:
                     return web.json_response({"error": "nobody could be reached on Discord"}, status=503)
                 self.remember(status, new)
                 told += len(new)
+        log.info("Grafana sent %d alerts, %d of them news for the owner", len(alerts), told)   # not what they say
         return web.json_response({"told": told})
 
     # Grafana repeats an alert every few hours and with every change in its group. The owner hears of it once.
@@ -179,6 +180,7 @@ class Alerts:
             async with self.bot.http_session.post(self.speak_url, json={"message": text},
                                                   timeout=aiohttp.ClientTimeout(total=15)) as r:
                 r.raise_for_status()
+            log.info("Alert handed to Home Assistant to be said out loud")
         except (aiohttp.ClientError, TimeoutError) as e:
             # Not the error itself: it can contain the address, which is a secret.
             log.warning("Alert not spoken: %s", type(e).__name__)
