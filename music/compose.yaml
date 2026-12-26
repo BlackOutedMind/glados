@@ -1,0 +1,18 @@
+# Run on the Tesla P4 VM, where the music lives:  docker compose up -d --build
+# Settings go in .env beside this file; README.md lists them.
+services:
+  music:
+    build: .
+    image: glados-music
+    restart: unless-stopped
+    user: "${MUSIC_UID:-1000}:${MUSIC_GID:-1000}"   # must be able to write to MUSIC_DATA and MUSIC_TEMP
+    ports:
+      - "8780:8780"
+    env_file: .env
+    environment:
+      HOME: /tmp                                    # yt-dlp's cache
+    volumes:
+      # Name the real folder: a link inside the share that points elsewhere is empty in here.
+      - ${MUSIC_FOLDER:?Set MUSIC_FOLDER in music/.env}:/music:ro
+      - ${MUSIC_TEMP:?Set MUSIC_TEMP in music/.env}:/temp
+      - ${MUSIC_DATA:-./data}:/data

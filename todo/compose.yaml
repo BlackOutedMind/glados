@@ -1,0 +1,25 @@
+# Todo service, in front of Home Assistant's to-do lists. See README.md.
+services:
+  todo:
+    build: .
+    image: glados-todo
+    restart: unless-stopped
+    ports:
+      - "${TODO_PORT:-8771}:8771"
+    environment:
+      TODO_TOKEN: ${TODO_TOKEN:?Set TODO_TOKEN in todo/.env}
+      HA_URL: ${HA_URL:-http://192.168.1.110:8123}
+      HA_TOKEN: ${HA_TOKEN:?Set HA_TOKEN in todo/.env, a long-lived access token from Home Assistant}
+      TODO_DEFAULT_CATEGORY: ${TODO_DEFAULT_CATEGORY:-Home}
+      JELLYFIN_KEY: ${JELLYFIN_KEY:-}      # for shows on the Fire TV, see README.md
+      JELLYFIN_URL: ${JELLYFIN_URL:-http://192.168.1.140:8096}
+      FIRE_TV: ${FIRE_TV:-}
+      FIRE_TV_INPUT: ${FIRE_TV_INPUT:-Fire TV}
+      JELLYFIN_DEVICE: ${JELLYFIN_DEVICE:-}
+      GRAFANA_URL: ${GRAFANA_URL:-http://192.168.1.110:3000}
+      GRAFANA_TOKEN: ${GRAFANA_TOKEN:-}      # for "how are my servers?", from grafana/apply.py
+      IGNORE_SERVICES: ${IGNORE_SERVICES:-}  # services that may be down, comma-separated
+      HA_AGENT: ${HA_AGENT:-}      # only if Home Assistant has several assistants, see README.md
+      JELLYSEERR_URL: ${JELLYSEERR_URL:-}      # for requesting movies and shows, see README.md
+      JELLYSEERR_KEY: ${JELLYSEERR_KEY:-}
+      JELLYSEERR_USER: ${JELLYSEERR_USER:-}

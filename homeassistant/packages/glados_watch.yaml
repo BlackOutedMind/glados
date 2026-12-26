@@ -1,0 +1,72 @@
+# Starts a show or film from Jellyfin on the Fire TV, with the receiver on the right input, through todo/watch.py.
+# Copy to <Home Assistant config>/packages/. See homeassistant/README.md. Needs glados_receiver.yaml as well.
+#
+# Needs in secrets.yaml:   glados_todo_auth: "Bearer <TODO_TOKEN from todo/.env>"
+
+rest_command:
+  glados_watch_show:
+    url: "http://192.168.1.140:8771/watch_show"
+    method: post
+    headers:
+      Authorization: !secret glados_todo_auth
+    content_type: "application/json"
+    payload: "{{ {'show': show, 'kind': kind, 'season': season, 'episode': episode} | to_json }}"
+    timeout: 150          # the receiver and the Fire TV may have to turn on first
+
+script:
+  glados_watch_show:
+    alias: Watch a show
+    description: >-
+      Starts a show or film from Jellyfin on the Fire TV, for "I want to watch a show", "put on Breaking Bad" or "play the movie Alien".
+      Turns on the receiver and opens Jellyfin by itself. Not for music. Tell the user the returned message.
+    mode: queued
+    fields:
+      show:
+        name: Title
+        description: The show or film in the user's own words, such as Breaking Bad. Leave out if they named none.
+        example: Breaking Bad
+        required: false
+        selector:
+          text:
+      kind:
+        name: Kind
+        description: movie if they said movie or film, show if they said show or series. Otherwise leave out.
+        example: movie
+        required: false
+        selector:
+          select:
+            options: ["movie", "show"]
+      season:
+        name: Season
+        description: Only if they named one.
+        example: 2
+        required: false
+        selector:
+          number:
+            min: 0
+            max: 99
+      episode:
+        name: Episode
+        description: Only if they named one.
+        example: 3
+        required: false
+        selector:
+          number:
+            min: 1
+            max: 9999
+    sequence:
+      - action: rest_command.glados_watch_show
+        data:
+          show: "{{ show | default('', true) }}"
+          kind: "{{ kind | default('', true) }}"
+          season: "{{ season | default('', true) }}"
+          episode: "{{ episode | default('', true) }}"
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          content: "{{ (answer | default({})).get('content') or {} }}"
+          result:
+            message: >-
+              {{ content.get('result') or content.get('error') or 'The service that starts shows does not answer. It is unknown whether anything changed.' }}
+      - stop: Done
+        response_variable: result

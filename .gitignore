@@ -1,0 +1,6 @@
+__pycache__/
+.env
+orchestrator/style/
+orchestrator/data/
+bot/data/
+music/data/

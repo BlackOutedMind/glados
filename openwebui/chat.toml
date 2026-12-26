@@ -1,0 +1,68 @@
+# GLaDOS text chat in Open WebUI. Pushed by openwebui/apply.py.
+#
+# "base_model" is a model id exactly as Open WebUI lists it. Where that model
+# runs (desktop, Tesla P4, or the orchestrator in front of both) is Open WebUI's
+# own connection setting, so nothing here names a host. If the connection has a
+# prefix id, include it: "prefix.gemma4:e4b-it-qat".
+
+# What you pick in Open WebUI. It chooses one of the two models below.
+[router]
+id = "glados"
+name = "GLaDOS"
+description = "Runs the homelab. Tolerates you."
+# Case-insensitive regex. Open WebUI tests it against every message in the chat,
+# hers included, so a chat that turns to code stays on the coding model.
+code_pattern = '''(?x)
+  ```
+| \b(python|javascript|typescript|powershell|dockerfile|docker[ -]compose|sql|regex|nix\ flake|makefile)\b
+| \b(bash|shell|python|java|rust|go|nix|nixos|lua|ruby|php|css|html|yaml|json|c\+\+|c\#)\s+(code|script|function|module|class|program|one-?liner|config|file|syntax|command)\b
+| \b(write|create|make|give|build|fix|debug|refactor|optimi[sz]e|review|explain|test)\b[^.?!\n]{0,40}\b(code|function|program|unit\ tests?|one-?liner|algorithm|api|cron\ ?job|systemd\ (unit|service|timer))\b
+| \bscripts?\s+(that|to|which|for)\b
+| \b(in|using|with)\s+(rust|golang|java|c\+\+|c\#|kotlin|lua|ruby|php|css|html)(?!\w)
+| \b(traceback|stack\ ?trace|syntax\ ?error|type\ ?error|segfault|compiler\ error|merge\ conflict|git\ (commit|rebase|merge|push|pull|branch|diff))\b
+'''
+
+# General chat. Home Assistant and Discord don't use Open WebUI: they ask the
+# orchestrator for "glados" or bring their own prompt.
+[chat]
+id = "glados-chat"
+name = "GLaDOS (chat)"
+description = "GLaDOS, spoken style, for everything except code."
+base_model = "gemma4:e4b-it-qat"
+prompt = ["persona/glados.md", "persona/capabilities.md"]   # joined in order
+
+[chat.params]
+temperature = 0.3   # at 1.0 she often said a task was added without calling the tool
+top_p = 0.95
+top_k = 64
+num_ctx = 8192
+think = false       # one to three sentences don't need a reasoning pass
+
+# Coding, only reached through the router.
+[code]
+id = "glados-code"
+name = "GLaDOS (code)"
+description = "GLaDOS with code blocks allowed."
+base_model = "k2-horizon:7b"   # imported by hand, see README.md
+prompt = ["persona/glados-coding.md", "persona/capabilities.md"]
+
+[code.params]
+temperature = 1.0
+top_p = 0.95
+num_ctx = 8192      # fits 8 GB as is; README.md says how to get 16384
+
+# What she can do besides talk. Both models get a tool when its token is set.
+[tools.todo]          # todo/README.md
+id = "glados-todo"
+name = "GLaDOS todo list"
+token = "TODO_TOKEN"                # the environment variable that holds it
+url = "http://192.168.1.140:8771"   # the Tesla P4, as Open WebUI reaches it
+prompt = "persona/todo.md"          # added after the other prompts when it is on
+prompt_off = "persona/todo-off.md"  # and when it is off
+
+[tools.music]         # music/README.md
+id = "glados-music"
+name = "GLaDOS music"
+token = "MUSIC_TOKEN"
+url = "http://192.168.1.140:8780"
+prompt = "persona/music.md"

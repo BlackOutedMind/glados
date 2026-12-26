@@ -1,0 +1,23 @@
+# Lets Assist say how the servers are doing, through todo/server.py, which asks Grafana.
+# Copy to <Home Assistant config>/packages/. Needs glados_todo.yaml beside it. See homeassistant/README.md.
+script:
+  glados_check_servers:
+    alias: Check the servers
+    description: >-
+      Reads how the user's servers and services are doing: alerts from Grafana, what is down, disks and memory. For "how are my servers?",
+      "is anything down?" or "give me the Grafana overview". Takes no arguments. Tell the user the returned message.
+    mode: queued
+    sequence:
+      - action: rest_command.glados_todo
+        data:
+          action: check_servers
+          item: ""
+          category: ""
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          result:
+            message: >-
+              {{ (answer | default({})).get('content', {}).get('result', 'Grafana does not answer. The state of the servers is unknown.') }}
+      - stop: Done
+        response_variable: result

@@ -1,0 +1,81 @@
+# Sentences about the music and the receiver that go straight to the scripts in packages/, without the model.
+# Copy to <Home Assistant config>/custom_sentences/en/. They come before Home Assistant's own.
+language: en
+intents:
+  script__glados_stop_music:
+    data:
+      - sentences:
+          - "(stop|pause) [playing] [the|my|that|this] (music|song|radio|spotify|sirius [xm]) [<where>]"
+          - "(stop|pause) [the] <receiver>"
+          - "(turn|switch|shut) off [the|my|that|this] (music|song|radio|spotify)"
+          - "(turn|switch|shut) [the|my|that|this] (music|song|radio|spotify) off"
+          - "stop playing"
+          - "pause"
+      # The microphone sometimes misses the first word. This may have been "stop the music", so she asks.
+      - sentences:
+          - "[the] music"
+        slots:
+          unsure: "yes"
+  script__glados_now_playing:
+    data:
+      - sentences:
+          - "(what is|what's|whats) [currently] playing [right now|now|at the moment] [<where>]"
+          - "(what|which) (song|track|music|station) is (this|that|playing|it|on) [right now|now] [<where>]"
+          - "(what is|what's|whats) (this|that) (song|track)"
+          - "(who is|who's|who) (singing|sings|playing|plays) [this|that] [song|now]"
+          - "(what is|what's|whats) the name of (this|that|the) song"
+  script__glados_volume:
+    data:
+      - sentences:
+          - "[set|change|turn|put] [the|my] [<receiver>] volume [<where>] [up|down] [to|at] {glados_level:level}[ ][%|percent]"
+          - "[set|change|turn|put] [the|my] volume (of|on|for) [the|my] <receiver> [to|at] {glados_level:level}[ ][%|percent]"
+          - "(turn|set|put) (it|[the|my] <receiver>) [up|down] to {glados_level:level}[ ][%|percent]"
+      - sentences:
+          - "(turn it|turn [the|my] (music|volume|<receiver>)|volume) up [a bit|a little|some more|more]"
+          - "turn up [the|my] (music|volume|<receiver>) [volume] [a bit|a little]"
+          - "[make it|a bit|a little] louder"
+        slots:
+          change: "up"
+      - sentences:
+          - "(turn it|turn [the|my] (music|volume|<receiver>)|volume) down [a bit|a little|some more|more]"
+          - "turn down [the|my] (music|volume|<receiver>) [volume] [a bit|a little]"
+          - "[make it|a bit|a little] (quieter|softer)"
+          - "(it is|it's|that's|that is) too loud"
+        slots:
+          change: "down"
+      - sentences:
+          - "mute [it|the music|the sound|[the|my] <receiver>]"
+        slots:
+          change: "mute"
+      - sentences:
+          - "unmute [it|the music|the sound|[the|my] <receiver>]"
+        slots:
+          change: "unmute"
+  script__glados_receiver_power:
+    data:
+      - sentences:
+          - "(turn|switch|power) on [the|my] <receiver>"
+          - "(turn|switch|power) [the|my] <receiver> on"
+        slots:
+          power: "on"
+      - sentences:
+          - "(turn|switch|power|shut) off [the|my] <receiver>"
+          - "(turn|switch|power|shut) [the|my] <receiver> (off|down)"
+          - "shut down [the|my] <receiver>"
+        slots:
+          power: "off"
+  script__glados_list_inputs:
+    data:
+      - sentences:
+          - "is [the|my] <receiver> [turned|switched] (on|off) [right now|now]"
+          - "(what is|what's|whats) [the|my] <receiver> [set] (on|to) [right now|now]"
+          - "(what|which) input is [the|my] <receiver> (on|set to|using) [right now|now]"
+expansion_rules:
+  receiver: "(avr|a v r|receiver|home theater|home theatre|stereo|speakers)"
+  where: "(on|in|at) [the|my] (avr|a v r|receiver|home theater|home theatre|stereo|speakers|living room)"
+lists:
+  # Higher than any volume, so that a misheard "235" gets an answer instead of a guess.
+  glados_level:
+    range:
+      from: 0
+      to: 999

@@ -1,0 +1,11 @@
+# Tesla P4: docker compose -f compose.yaml -f compose.gpu.yaml up -d --build
+services:
+  voice:
+    build:
+      args:
+        TORCH_BUILD: cu126
+    gpus: all
+    environment:
+      TTS_DEVICE: cuda
+      STT_DEVICE: cuda
+      IDLE_UNLOAD_SECONDS: ${IDLE_UNLOAD_SECONDS:-300}
