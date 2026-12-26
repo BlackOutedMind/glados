@@ -100,6 +100,20 @@ class ChatConfigTest(unittest.TestCase):
             got = [body["TOOL_SERVER_CONNECTIONS"] for path, body in sent if path == "/api/v1/configs/tool_servers"]
             self.assertEqual(got, [] if expected is None else [expected])
 
+    def test_default_keeps_the_other_model_settings(self):
+        sent = []
+
+        def call(url, key, method, path, body=None):
+            sent.append((method, path, body))
+            return {"DEFAULT_MODELS": "a,b", "DEFAULT_PINNED_MODELS": "a", "MODEL_ORDER_LIST": ["b", "a"]}
+
+        args = mock.Mock(config=ROOT / "openwebui" / "chat.toml", show=False)
+        env = {"OPENWEBUI_URL": "http://x", "OPENWEBUI_API_KEY": "k"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(apply, "call", call), contextlib.redirect_stdout(io.StringIO()):
+            apply.apply_default(args)
+        self.assertEqual(sent[-1], ("POST", "/api/v1/configs/models",
+                                    {"DEFAULT_MODELS": "glados", "DEFAULT_PINNED_MODELS": "a", "MODEL_ORDER_LIST": ["b", "a"]}))
+
 
 if __name__ == "__main__":
     unittest.main()
