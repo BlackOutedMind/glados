@@ -16,6 +16,23 @@ intents:
           - "[the] music"
         slots:
           unsure: "yes"
+  script__glados_skip_song:
+    data:
+      - sentences:
+          - "(skip|next) [please]"
+          - "(skip|next) [this|that|the|to the] [next] (song|track|one|music) [<where>] [please]"
+          - "skip (this|it|that)"
+          - "[play|go to] [the] next (song|track|one) [<where>]"
+      - sentences:
+          - "[play|go [back] to] [the|my] (previous|last) (song|track|one) [<where>]"
+          - "go back (a|one) (song|track)"
+        slots:
+          direction: "previous"
+  script__glados_clear_queue:
+    data:
+      - sentences:
+          - "(clear|empty|delete|reset|remove|wipe) [out] [the|my] [music|song|spotify] (queue|cue|playlist queue) [<where>]"
+          - "(clear|remove|delete) (everything|all [the] songs|the songs) (from|in) [the|my] (queue|cue)"
   script__glados_now_playing:
     data:
       - sentences:

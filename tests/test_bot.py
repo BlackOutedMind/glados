@@ -540,6 +540,12 @@ class MusicInACall(unittest.IsolatedAsyncioTestCase):
         self.assertIn("The radio is on, with queen", await self.tool("play_radio", query="queen"))
         self.assertIn("another call", await self.tool("play_radio", self.bea))
         self.assertIn("not in a call", await self.tool("skip_song", self.bea))
+        self.assertIn("not in a call", await self.tool("clear_queue", self.bea))
+        self.box.waiting.append(jukebox.Song("z", "u"))
+        self.assertIn("The queue is empty now", await self.tool("clear_queue"))
+        self.assertTrue(self.box.current)
+        self.assertEqual((len(self.box.waiting), self.box.repeat), (0, "off"))
+        self.assertIn("already empty", await self.tool("clear_queue"))
         self.bot.settings.music_url = "http://music"
         with mock.patch.object(self.bot, "music_was_stopped", mock.AsyncMock()) as told, mock.patch.object(self.bot, "may_use_todos", lambda m: m is self.ana):
             self.assertIn("not in a call", await self.tool("stop_music", self.bea))

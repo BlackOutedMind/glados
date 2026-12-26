@@ -22,6 +22,9 @@ TIMEOUT = aiohttp.ClientTimeout(total=15)
 NETWORK = {"net", "network", "heos", "heos music", "online music", "spotify", "spotify connect"}   # inputs that HEOS and Spotify play on
 
 
+PREVIOUS_TRACK, NEXT_TRACK = 16, 32   # bits of supported_features in Home Assistant
+
+
 class PlayerError(Exception):
     """It didn't work. The text is for the person who asked."""
 
@@ -288,6 +291,92 @@ class Home:
     @property
     def just_stopped(self):
         return time.monotonic() - self.stopped_at < 8
+
+    async def skip(self, back=False):
+        """The next song, or the one before. Returns what happened, as a sentence."""
+        now, _ = await self.spotify_now()
+        if now.get("is_playing") and not self.is_phone(now.get("device") or {}):
+            before = (now.get("item") or {}).get("uri")
+            await self.spotify.call("POST", "/me/player/" + ("previous" if back else "next"))
+            for _ in range(5):   # Spotify takes a moment to tell the new song
+                await asyncio.sleep(1)
+                now, _ = await self.spotify_now()
+                if (now.get("item") or {}).get("uri") != before:
+                    break
+            if not now.get("is_playing"):
+                return "Skipped, and that was the last song. Nothing is playing now."
+            if (now.get("item") or {}).get("uri") == before:
+                return "The song starts again." if back else "Spotify stayed on the same song, so there may be nothing after it."
+            return f"{'Went back' if back else 'Skipped'}. Now playing {self.song(now)}."
+        heos = await self.ha.state(self.heos) if self.ha.configured and self.heos else {}
+        if heos.get("state") != "playing":
+            raise PlayerError("No music is playing, so there is nothing to skip.")
+        if not (heos.get("attributes") or {}).get("supported_features", 0) & (PREVIOUS_TRACK if back else NEXT_TRACK):
+            raise PlayerError("What is playing can't be skipped. It is a radio station or a single song. Ask for something else instead.")
+        await self.ha.media("media_previous_track" if back else "media_next_track", self.heos)
+        await asyncio.sleep(2)
+        title = ((await self.ha.state(self.heos)).get("attributes") or {}).get("media_title")
+        return f"{'Went back' if back else 'Skipped'}." + (f" Now playing {title}." if title else "")
+
+    async def clear(self):
+        """Forget what comes next, and keep the song that is on. Spotify has no command for that."""
+        now, here = await self.spotify_now()
+        item, device = now.get("item") or {}, now.get("device") or {}
+        if now.get("is_playing") and self.is_phone(device):
+            raise PlayerError(f"Spotify is playing on {device.get('name') or 'a phone'}, so its queue was left alone.")
+        heos = await self.ha.state(self.heos) if self.ha.configured and self.heos else {}
+        if heos.get("state") == "playing" and not (here and now.get("is_playing")):
+            if (heos.get("attributes") or {}).get("supported_features", 0) & NEXT_TRACK:
+                await self.ha.media("clear_playlist", self.heos)
+                return "The receiver's queue is empty. The song may have stopped with it."
+            return "Nothing is queued. The receiver plays a radio station or a single song."
+        if not item.get("uri") or not device.get("id") or self.is_phone(device):
+            return "Nothing is queued."
+        # Playing only this song, from where it is, drops the album or playlist around it. Songs that someone put in
+        # the queue by hand survive that, and can only be skipped one by one, so that happens without sound.
+        before = await self._queued(item["uri"])
+        if not before:
+            return "Nothing is queued."
+        quiet = here and self.ha.configured and self.avr
+        was_muted = quiet and (await self.ha.state(self.avr)).get("attributes", {}).get("is_volume_muted")
+        started = time.monotonic()
+        if quiet and not was_muted:
+            await self.ha.media("volume_mute", self.avr, is_volume_muted=True)
+        try:
+            async def only_this():
+                spent = (time.monotonic() - started) * 1000 if now.get("is_playing") else 0
+                await self.spotify.play(device["id"], {"uris": [item["uri"]], "position_ms": int((now.get("progress_ms") or 0) + spent)})
+                await asyncio.sleep(1)
+
+            await only_this()
+            left = []
+            for uri in await self._queued(item["uri"]):
+                if uri not in before:
+                    break
+                left.append(uri)
+            for _ in left:
+                await self.spotify.call("POST", "/me/player/next")
+                await asyncio.sleep(0.4)
+            if left:
+                await only_this()
+            if not now.get("is_playing"):   # it was paused
+                await self.spotify.call("PUT", "/me/player/pause")
+        finally:
+            if quiet and not was_muted:
+                await self.ha.media("volume_mute", self.avr, is_volume_muted=False)
+        if set(await self._queued(item["uri"])) & set(before):
+            raise PlayerError("Spotify kept some songs in its queue. The Spotify app can clear them.")
+        return f"The queue is empty. Only {self.song(now)} is left."
+
+    async def _queued(self, current):
+        """What Spotify plays after this song."""
+        queue = (await self.spotify.call("GET", "/me/player/queue")).get("queue") or []
+        return [i["uri"] for i in queue if i and i.get("uri") not in (None, current)]
+
+    @staticmethod
+    def song(now):
+        track = now.get("item") or {}
+        return by(track.get("name") or "something", ", ".join(a["name"] for a in track.get("artists") or []))
 
     async def playing(self):
         """What is playing at home, in a sentence or two."""

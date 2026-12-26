@@ -84,6 +84,7 @@ class Service(unittest.IsolatedAsyncioTestCase):
         self.avr = {"state": "playing", "attributes": {"source": "NET", "volume_level": 0.3}}
         self.heos = {"state": "playing", "attributes": {"source_list": ["SiriusXM Chill", "Octane"]}}
         self.playing, self.comes_back = {}, False
+        self.by_hand, self.context = [], []   # what Spotify plays next
         self.login, self.refreshed_with = {"access_token": "t", "expires_in": 3600}, []
         self.devices = [{"id": "avr", "name": "Home Theater", "type": "AVR"}]
         fake = web.Application()
@@ -99,6 +100,13 @@ class Service(unittest.IsolatedAsyncioTestCase):
                 return web.json_response({"devices": self.devices})
             if path == "/v1/me/player" and request.method == "GET":
                 return web.json_response(self.playing) if self.playing else web.Response(status=204)
+            if path == "/v1/me/player/queue":
+                return web.json_response({"queue": [{"uri": u} for u in self.by_hand + self.context]})
+            if path == "/v1/me/player/next":
+                title = (self.by_hand or self.context).pop(0)
+                self.playing["item"] = {"uri": title, "name": title, "artists": []}
+            if path == "/v1/me/player/play" and self.playing and body and body.get("uris"):
+                self.context, self.playing["item"] = [], {"uri": body["uris"][0], "name": body["uris"][0], "artists": []}
             if path == "/v1/search":
                 return web.json_response({k + "s": {"items": self.results.get(k, [])} for k in request.query["type"].split(",")})
             if path == "/v1/me/tracks":
@@ -221,6 +229,32 @@ class Service(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(wishes.choose({"track": songs, "artist": [{"name": "Radiohead"}]}, *wishes.split(query)), (kind, best))
         misheard = {"track": [song("Artemis", "Lindsey Stirling")], "artist": [{"name": "Artemis"}, {"name": "Artemas"}]}
         self.assertEqual(wishes.choose(misheard, "", "Artemasus", ""), ("artist", {"name": "Artemas"}))
+
+    async def test_skip_and_clear(self):
+        def on(song, **more):
+            return {"is_playing": True, "item": {"uri": song, "name": song, "artists": []}, "progress_ms": 5000,
+                    "device": {"id": "avr", "name": "Home Theater", "type": "AVR"}, **more}
+
+        self.enterContext(mock.patch.object(players.asyncio, "sleep", mock.AsyncMock()))
+        self.assertIn("can't be skipped", (await self.post("/skip"))["message"])        # a radio station
+        self.assertIn("radio station", (await self.post("/clear"))["message"])
+        self.heos["attributes"] |= {"supported_features": 48, "media_title": "Track 2"}
+        self.assertEqual((await self.post("/skip_song", direction="previous"))["result"], "Went back. Now playing Track 2.")
+        self.assertIn("queue is empty", (await self.post("/clear"))["message"])
+        self.assertTrue(self.sent("POST", "/api/services/media_player/clear_playlist"))
+        # Spotify: by hand she queued one and two, and the album goes on with three.
+        self.playing, self.by_hand, self.context = on("now"), ["one", "two"], ["three"]
+        self.assertEqual((await self.post("/skip"))["message"], "Skipped. Now playing one.")
+        self.by_hand = ["two"]
+        self.calls.clear()
+        self.assertEqual((await self.post("/clear_queue"))["result"], "The queue is empty. Only one is left.")
+        self.assertEqual((self.by_hand, self.context, self.playing["item"]["name"]), ([], [], "one"))
+        self.assertGreaterEqual(self.sent("PUT", "/v1/me/player/play")[-1]["position_ms"], 5000)
+        self.assertEqual([m["is_volume_muted"] for m in self.sent("POST", "/api/services/media_player/volume_mute")], [True, False])
+        self.assertEqual((await self.post("/clear"))["message"], "Nothing is queued.")
+        self.playing, self.context = on("now", device={"id": "p", "name": "Phone", "type": "Smartphone"}), ["three"]
+        self.assertIn("left alone", (await self.post("/clear"))["message"])
+        self.assertEqual(self.context, ["three"])
 
     async def test_what_is_playing(self):
         async def says():
