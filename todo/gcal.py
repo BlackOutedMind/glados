@@ -167,7 +167,7 @@ class Calendar:
 
     def look_for(self, title, period=None):
         """When something is, for "when is the dentist?"."""
-        now, items = self.now(), self.coming(period)
+        items = self.coming(period)
         wanted = when.plain(title).split()
         found = [e for e in items if all(w in when.plain(e["text"]) for w in wanted)]
         if not found:
