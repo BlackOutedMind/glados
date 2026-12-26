@@ -65,6 +65,26 @@ class Overview(unittest.TestCase):
             self.assertIn(part, said)
         self.assertNotIn("Gone", said)
 
+    def test_a_silent_exporter_is_not_a_dead_machine(self):
+        def up(value, *targets):
+            return [({"job": job, "instance": instance}, float(value)) for job, instance in targets]
+
+        web = {"job": "services", "service": "Web", "instance": "http://10.0.0.1:80/health"}
+        gone = {"job": "services", "service": "Gone", "instance": "10.0.0.2:25"}
+        healthy = {**HEALTHY, "services": [(web, 1.0), (gone, 0.0)]}
+        probers = up(1, ("services", web["instance"]), ("services", gone["instance"]))
+        silent = up(0, ("docker", "10.0.0.1:9273"), ("docker", "10.0.0.2:9273"))
+        said = Fake(ignore=["gone"], **{**healthy, "targets": probers + silent}).overview()
+        self.assertIn('The "docker" statistics of 10.0.0.1 and 10.0.0.2 are missing. That does not mean they are down.', said)
+        self.assertIn("All 1 services answer.", said)
+        self.assertNotIn("Down:", said)
+        # Nothing on .3 answers. On .4 only one thing is watched, which works elsewhere.
+        said = Fake(ignore=["gone"], **{**healthy, "targets": probers + up(1, ("node", "10.0.0.1:9100")) + up(
+            0, ("node", "10.0.0.3:9100"), ("pve", "10.0.0.3"), ("node", "10.0.0.4:9100"))}).overview()
+        self.assertIn("Down: 10.0.0.3.", said)
+        self.assertIn("perhaps down: 10.0.0.4.", said)
+        self.assertNotIn("statistics", said)
+
     def test_never_calls_the_unknown_healthy(self):
         said = Fake(None, **{**HEALTHY, "services": None}).overview()
         self.assertIn("Whether an alert is firing is unknown.", said)
