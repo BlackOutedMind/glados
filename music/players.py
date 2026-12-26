@@ -12,6 +12,8 @@ from pathlib import Path
 
 import aiohttp
 
+import wishes
+
 log = logging.getLogger("glados-music")
 
 TIMEOUT = aiohttp.ClientTimeout(total=15)
@@ -99,17 +101,20 @@ class Spotify:
         return next((d["id"] for d in exact or near), None)
 
     async def search(self, query):
-        """(what to send to /play, title) for a song, or for an artist with "music by X"."""
-        by = re.match(r"(?:(?:some|a few)\s+)?(?:music|songs?|something|anything|m[uú]sicas?)\s+(?:by|from|d[aeo])\s+(.+)",
-                      query.strip(), re.IGNORECASE)
-        kind = "artist" if by else "track"
-        found = (await self.call("GET", "/search", q=by[1] if by else query, type=kind, limit=5))[kind + "s"]["items"]
-        if not found:
+        """(what to send to /play, title) for a song, an artist, an album or a playlist."""
+        kind, name, artist = wishes.split(query)
+        text = f"{name} {artist}".strip()
+        types = {"artist": "artist", "album": "album", "playlist": "playlist"}.get(kind, "track,artist,playlist")
+        answer = await self.call("GET", "/search", q=text, type=types, limit=10)
+        found = {k: (answer.get(k + "s") or {}).get("items") for k in ("track", "artist", "album", "playlist")}
+        chosen = wishes.choose(found, kind, name, artist)
+        if not chosen:
             raise PlayerError(f"Spotify has nothing for {query}.")
-        best = found[0]
-        if by:
-            return {"context_uri": best["uri"]}, best["name"]
-        return {"uris": [best["uri"]]}, f"{best['name']} by {best['artists'][0]['name']}"
+        kind, best = chosen
+        by = f" by {best['artists'][0]['name']}" if best.get("artists") else ""
+        if kind == "track":
+            return {"uris": [best["uri"]]}, best["name"] + by
+        return {"context_uri": best["uri"]}, {"artist": "music by ", "album": "the album ", "playlist": "the playlist "}[kind] + best["name"] + by
 
     async def liked(self):
         tracks = [i["track"]["uri"] for i in (await self.call("GET", "/me/tracks", limit=50))["items"]]
