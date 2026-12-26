@@ -550,6 +550,24 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
             for calls in (whole["tool_calls"], [c for p in pieces for c in p["message"].get("tool_calls", [])]):
                 self.assertEqual([(c["function"]["name"], c["function"]["arguments"]) for c in calls], [right])
 
+    async def test_receiver_by_any_name(self):
+        off, script = "intent__HassTurnOff", "script__glados_receiver_power"
+        tools = [{"function": {"name": off, "parameters": {"properties": {"name": {"type": "string"}, "domain": {"type": "array"}}}}},
+                 {"function": {"name": script, "parameters": {"properties": {"power": {"type": "string"}}}}}]
+        offer, without = toolcalls.Offer({"tools": tools}), toolcalls.Offer({"tools": tools[:1]})
+        for arguments, right in [   # the first two are Gemma's own
+                ({"domain": ["switch"], "name": "home theater"}, (script, {"power": "off"})),
+                ({"device_class": ["receiver"], "domain": ["audio"], "name": "AVR"}, (script, {"power": "off"})),
+                ({"device_class": ["tv", "speaker", "receiver"], "domain": ["switch"], "name": "all"}, (script, {"power": "off"})),
+                ({"device_class": ["tv", "receiver"], "name": "Bedroom TV"}, (off, {"device_class": ["tv", "receiver"], "name": "Bedroom TV"})),
+                ({"name": "Home theater lamp"}, (off, {"name": "Home theater lamp"})),
+                ({"name": "Home theater", "domain": ["light"]}, (off, {"name": "Home theater", "domain": ["light"]}))]:
+            with self.subTest(arguments):
+                for pieces in (await self.stream("", offer, (off, arguments)), await self.stream(off + json.dumps(arguments), offer)):
+                    self.assertEqual([(c["function"]["name"], c["function"]["arguments"]) for p in pieces
+                                      for c in p["message"].get("tool_calls", [])], [right])
+                self.assertEqual(without._each(off, arguments), [(off, arguments)])
+
     async def test_asks_again_for_missing_arguments(self):
         off, asked, answer = "intent__HassTurnOff", [], {"name": ["Lamp"]}
 

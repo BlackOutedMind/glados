@@ -47,6 +47,8 @@ class FakeHome:
             return {"service_response": {"message": "The receiver is on, and its input is TV."}}
         if path == "/api/services/script/glados_switch_receiver?return_response":
             return {"service_response": {"message": f"The receiver is now on {body['input']}."}}
+        if path == "/api/services/script/glados_receiver_power?return_response":
+            return {"service_response": {"message": f"The receiver is now {body['power']}."}}
         action = path.rpartition("/")[2]
         if action == "get_items?return_response":
             return {"service_response": {e: {"items": [dict(i) for i in self.data[e][1]]} for e in body["entity_id"]}}
@@ -161,6 +163,7 @@ class Http(Base):
     def test_receiver(self):
         self.assertEqual(self.call("/list_inputs", b"{}"), (200, {"result": "The receiver is on, and its input is TV."}))
         self.assertEqual(self.call("/switch_receiver", b'{"input": "Tuner"}'), (200, {"result": "The receiver is now on Tuner."}))
+        self.assertEqual(self.call("/receiver_power", b'{"power": "off"}'), (200, {"result": "The receiver is now off."}))
         self.assertIn("No input was given", self.call("/switch_receiver", b"{}")[1]["result"])
         self.fake.down = True
         status, body = self.call("/switch_receiver", b'{"input": "Tuner"}')

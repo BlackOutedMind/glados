@@ -214,6 +214,9 @@ class TodoList:
         # A receiver that is off takes a while to start.
         return self.home.script("glados_switch_receiver", timeout=75, input=tidy(input, "input"))
 
+    def receiver_power(self, power):
+        return self.home.script("glados_receiver_power", timeout=75, power=tidy(power, "power"))
+
 
 def read_markdown(text):
     """[(category, task, notes)] for the open tasks of a markdown list: ## headings and - [ ] items."""
@@ -274,12 +277,15 @@ ACTIONS = {
                     ' weather?", "will it rain tomorrow?" or "what\'s the weather in San Francisco?".',
                     {"place": {"type": "string", "description": "Leave out for home. Only if the user named a city: its full English"
                                " name, e.g. London, or Paris, Texas"}}, []),
-    "list_inputs": ("list_inputs", 'Read which inputs the receiver (the AVR, the home theater) has and which one is on, for "what'
-                    ' inputs are there?" or "what is the receiver on?". Changes nothing.', {}, []),
+    "list_inputs": ("list_inputs", 'Read whether the receiver (the AVR, the home theater) is on, its input, and which inputs it has, for "is'
+                    ' the AVR on?", "what inputs are there?" or "what is the receiver on?". Changes nothing.', {}, []),
     "switch_receiver": ("switch_receiver", 'Switch the input of the receiver (the AVR, the home theater), for "switch to the PlayStation",'
                   ' "change the input to TV" or "put the receiver on network". Turns it on if it is off.',
                   {"input": {"type": "string", "description": "The input in the user's own words, e.g. PlayStation, TV or network"}},
                   ["input"]),
+    "receiver_power": ("receiver_power", 'Turn the receiver on or off, for "turn on the AVR", "turn off the receiver" or "shut down the'
+                       ' home theater". Those are three names for one device.',
+                       {"power": {"type": "string", "enum": ["on", "off"]}}, ["power"]),
 }
 
 # What she hears when Home Assistant fails, where it isn't about the lists.
@@ -287,6 +293,7 @@ FAILED = {
     "weather": "Home Assistant did not give a forecast. The weather is unknown.",
     "list_inputs": "Home Assistant did not answer properly. The receiver's inputs are unknown.",
     "switch_receiver": "Home Assistant did not answer properly. The receiver may not have switched.",
+    "receiver_power": "Home Assistant did not answer properly. The receiver may not have changed.",
 }
 
 

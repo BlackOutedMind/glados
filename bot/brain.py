@@ -74,9 +74,12 @@ TODO_TOOLS = [
     tool("get_weather", "Read the weather now and the forecast for the coming days, at their home or in any city. For 'will it rain "
          "tomorrow?' or 'como tá o tempo em Lisboa?'.",
          place=text("Leave out for their home. Only if they named a city: its full English name, such as Lisbon")),
-    tool("list_inputs", "Read which inputs the receiver at their home has and which one is on. For 'what inputs are there?'."),
+    tool("list_inputs", "Read whether the receiver (the AVR, the home theater) at their home is on, its input, and "
+         "which inputs it has. For 'is the AVR on?' or 'what inputs are there?'."),
     tool("switch_receiver", "Switch the input of the receiver (the AVR, the home theater) at their home. For 'switch the receiver to "
          "the PlayStation' or 'muda a entrada pra TV'.", ["input"], input=text("The input in their own words")),
+    tool("receiver_power", "Turn the receiver (the AVR, the home theater) at their home on or off. For 'turn off the AVR' or 'liga o "
+         "receiver'.", ["power"], power=text("on or off", enum=["on", "off"])),
 ]
 # For everyone else: any city, but not the owner's home.
 CITY_WEATHER_TOOL = tool("get_weather", "Read the weather in a city now and the forecast for the coming days. For 'what's the weather in "
