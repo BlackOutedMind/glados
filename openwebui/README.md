@@ -37,6 +37,10 @@ Set `TODO_TOKEN` and `MUSIC_TOKEN` when running `apply.py` and both models can u
 
 Only admins can use them until you give others access to the two connections in the admin settings.
 
+## Default model
+
+`apply.py --default` makes new chats start with GLaDOS. The other models stay in the picker. It is for everyone, but a default that somebody set for themselves in the picker wins over it. It prints the old default, which you can set again under Admin Settings > Models.
+
 ## Voice and Call Mode
 
 `apply.py --voice` sends Open WebUI's speech and transcription to the GLaDOS voice, using `voice.toml`. Set up the voice itself first: `voice/README.md`.
