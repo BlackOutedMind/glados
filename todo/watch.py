@@ -48,7 +48,7 @@ def understand(show, season=None, episode=None, kind=None):
         return int(value[0]) if value else None
 
     said = rf"(\d+|{'|'.join(NUMBERS)})\b"
-    if match := re.search(rf"[\s,]*\bs(\d+) ?e(\d+)\b", text, re.I):
+    if match := re.search(r"[\s,]*\bs(\d+) ?e(\d+)\b", text, re.I):
         season, episode = season or match[1], episode or match[2]
         text = text[:match.start()] + text[match.end():]
     # Only with a title before it or "of" after it, so that a film called "Episode 1" keeps its name.
