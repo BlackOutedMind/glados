@@ -75,7 +75,7 @@ class Voice(private val folder: File, threads: Int, private val log: (String) ->
             setGlobalIntraOpNumThreads(threads)
             setGlobalInterOpNumThreads(1)
         }
-        env = OrtEnvironment.getEnvironment(OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR, "glados", options)
+        env = OrtEnvironment.getEnvironment(OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR, "glados", options).apply { setTelemetry(false) }
         fun load(name: String) = OrtSession.SessionOptions().use {
             it.disablePerSessionThreads()
             env.createSession(File(folder, name).path, it)

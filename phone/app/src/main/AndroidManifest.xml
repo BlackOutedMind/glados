@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -36,6 +36,9 @@
         </activity>
         <activity android:name=".SettingsActivity" android:label="GLaDOS" android:theme="@style/Settings" />
         <service android:name=".HomeService" android:exported="false" android:foregroundServiceType="microphone|mediaPlayback" />
+        <!-- ONNX Runtime reports to Microsoft by default. This is the part that sends it. -->
+        <provider android:name="ai.onnxruntime.TelemetryInitializer" android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+            tools:node="remove" />
         <receiver android:name=".Guard" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

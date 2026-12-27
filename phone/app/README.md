@@ -51,6 +51,10 @@ When something fails, she shows and sounds it, instead of staying silent. **Shar
 - An old connection that died can't keep Home Assistant out, and every step has a time limit.
 - The language model that guides her tone has 4-bit weights in part, so that everything fits in one file. That moves her melody about 40 times less than her own randomness does between two readings.
 
+## What leaves your home
+
+Nothing that this app sends. [ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/main/docs/Privacy.md), which runs her voice, reports device details and usage to Microsoft by default. That is off since version 1.2: the part that sends is left out, and the library is told not to. Check it again when you update the library.
+
 ## Build it
 
 Needs the Android SDK, with the versions in `build.gradle.kts`, and Java 17 or newer. First make the voice (step 1 in [`../README.md`](../README.md), but with `python phone/convert.py --app`). Then:

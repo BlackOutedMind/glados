@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
+import android.system.Os
 import com.google.protobuf.MessageLite
 import glados.phone.ears.Ears
 import glados.phone.ears.WakeWords
@@ -134,6 +135,7 @@ class HomeService : Service() {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             if (cores.isNotEmpty() && !Native.useCores(cores.toIntArray())) journal.add("Android chose the cores itself")
             val start = SystemClock.elapsedRealtime()
+            Os.setenv("ORT_DISABLE_TELEMETRY", "1", true)   // only counts before the library starts
             val made = Voice(folder, cores.size.takeIf { it > 0 } ?: 4, journal::add)
             kotlinx.coroutines.runBlocking { made.say("Hello.").collect {} }   // the first one is slow
             voice = made
