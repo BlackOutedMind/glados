@@ -4,7 +4,7 @@ An Android app in which all of her runs on the phone: hearing, thinking and talk
 
 This is a project of its own. It shares no code with the rest of the repository, so the folder can move to another one as it is. The glados repository has another app, `phone/app`, which gives Home Assistant ears and a voice.
 
-**Not yet tried on a real phone.** How fast she is there is not known. [HANDOVER.md](HANDOVER.md) lists what was tested, and how.
+Her owner reports that she works great on a Galaxy Z Fold 7. How fast she is there has not been measured. [HANDOVER.md](HANDOVER.md) lists what was tested, and how.
 
 | You say | What happens |
 | --- | --- |
