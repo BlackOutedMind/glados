@@ -23,6 +23,8 @@ for name, digest in {
     open(path, "wb").write(data)
     zipfile.ZipFile(path).extractall(os.path.dirname(path))
 PY
+# ONNX Runtime reports to Microsoft by default. It reads this when it starts.
+ENV ORT_DISABLE_TELEMETRY=1
 COPY server.py speech_text.py ./
 # Models download here on first start; keep it on a volume.
 ENV HF_HOME=/models

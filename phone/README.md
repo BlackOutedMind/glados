@@ -20,6 +20,7 @@ python3.12 -m venv /tmp/convert && . /tmp/convert/bin/activate
 pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cpu
 pip install -r voice/requirements.txt onnx==1.24.0 onnxruntime==1.32.0 onnx-ir
 python -m nltk.downloader cmudict averaged_perceptron_tagger averaged_perceptron_tagger_eng
+export ORT_DISABLE_TELEMETRY=1   # ONNX Runtime reports to Microsoft by default
 python phone/convert.py glados-phone
 ```
 
