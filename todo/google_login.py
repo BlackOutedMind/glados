@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import secrets
+import ssl
 import sys
 import urllib.error
 import urllib.parse
@@ -22,11 +23,30 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from gcal import SCOPES, TOKENS, Google
+from gcal import SCOPES, TOKENS, Google, SignInNeeded
 
 SIGN_IN = "https://accounts.google.com/o/oauth2/v2/auth"
 SWITCH_ON = "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com"
+CA_FILES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/certs/ca-bundle.crt", "/etc/pki/tls/certs/ca-bundle.crt")
 NAMES = ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN")
+
+
+def find_certificates(files=CA_FILES):
+    """Some Pythons, such as uv's on NixOS, don't know where the system keeps its certificates. Every check stays on."""
+    if os.environ.get("SSL_CERT_FILE") or ssl.create_default_context().cert_store_stats()["x509_ca"]:
+        return
+    if found := next((f for f in files if os.path.isfile(f)), None):
+        os.environ["SSL_CERT_FILE"] = found
+
+
+def check_connection(tokens=TOKENS):
+    """Before the browser opens, so that a sign-in isn't wasted. Google refuses this empty request, which is enough."""
+    try:
+        urllib.request.urlopen(tokens, b"", timeout=15).close()
+    except urllib.error.HTTPError as e:
+        e.close()
+    except OSError as e:
+        sys.exit(f"Google can't be reached from here: {getattr(e, 'reason', e)}")
 
 
 def read_client(path):
@@ -76,6 +96,8 @@ def exchange(client_id, secret, answer, tokens=TOKENS):
             got = json.load(response)
     except urllib.error.HTTPError as e:
         sys.exit(f"Google didn't accept the sign-in: {e.read().decode(errors='replace')[:300]}")
+    except OSError as e:
+        sys.exit(f"Google can't be reached from here: {getattr(e, 'reason', e)}")
     if missing := set(SCOPES) - set(got.get("scope", "").split()):
         sys.exit(f"Not all permissions were allowed ({', '.join(m.rpartition('/')[2] for m in sorted(missing))}). Run this again and tick them.")
     return got["refresh_token"]
@@ -101,12 +123,16 @@ def main():
     if not found:
         sys.exit("There is no client_secret*.json in ~/Downloads. README.md says how to get it.")
     client_id, secret = read_client(found[-1])
+    find_certificates()
+    check_connection()
     token = exchange(client_id, secret, ask_browser(client_id))
     google = Google(client_id, secret, token)
     while True:
         try:
             calendars = google.call("GET", "users/me/calendarList").get("items", [])
             break
+        except SignInNeeded:
+            sys.exit("Google withdrew the login right away. Run this again.")
         except OSError as e:
             if not any(word in str(e) for word in ("accessNotConfigured", "SERVICE_DISABLED", "has not been used")):
                 sys.exit(f"The sign-in worked, but the calendar can't be read: {e}")

@@ -179,6 +179,25 @@ class Login(unittest.TestCase):
             answer = google_login.ask_browser("id", open_page)
         self.assertEqual(answer["code"], "C")
 
+    def test_certificates(self):
+        with tempfile.NamedTemporaryFile() as file, unittest.mock.patch.dict("os.environ"), unittest.mock.patch("ssl.create_default_context") as context:
+            google_login.os.environ.pop("SSL_CERT_FILE", None)
+            context.return_value.cert_store_stats.return_value = {"x509_ca": 140}
+            google_login.find_certificates(["/nowhere", file.name])
+            self.assertNotIn("SSL_CERT_FILE", google_login.os.environ)
+            context.return_value.cert_store_stats.return_value = {"x509_ca": 0}
+            google_login.find_certificates(["/nowhere", file.name])
+            self.assertEqual(google_login.os.environ["SSL_CERT_FILE"], file.name)
+
+    def test_connection(self):
+        fake = FakeGoogle(ZONE)
+        self.addCleanup(fake.close)
+        fake.expired = True   # refuses, so it can be reached
+        google_login.check_connection(fake.url + "/token")
+        for call in (lambda: google_login.check_connection("http://127.0.0.1:1/"), lambda: google_login.exchange("a", "b", {}, "http://127.0.0.1:1/")):
+            with self.assertRaisesRegex(SystemExit, "can't be reached"):
+                call()
+
     def test_save_keeps_the_rest(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / ".env"
