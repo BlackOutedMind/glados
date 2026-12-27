@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="sensitivity">
+        <item>Wakes easily</item>
+        <item>Normal</item>
+        <item>Fewer false alarms</item>
+    </string-array>
+    <string-array name="sensitivity_values">
+        <item>high</item>
+        <item>normal</item>
+        <item>low</item>
+    </string-array>
+    <color name="amber">#FFB020</color>
+    <style name="Black" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+    <style name="Settings" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorAccent">@color/amber</item>
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Make the folder that runs on the phone: her voice as ONNX, word lists and the service. See README.md.
+"""Make her voice for a phone: ONNX models and word lists. See README.md.
 
-  convert.py OUTPUT_FOLDER
+  convert.py --app            for the app, into app/src/voice/voice
+  convert.py OUTPUT_FOLDER    the folder that runs in Termux, with the service
 """
 
 import json
 import shutil
+import struct
 import sys
 import tempfile
 from pathlib import Path
@@ -33,6 +35,25 @@ ONNX_REPO, ONNX_REVISION = "tsukumijima/deberta-v3-large-onnx", "6ae8206c31b4305
 HERE = Path(__file__).resolve().parent
 
 
+class Frames(torch.nn.Module):
+    """Put in the place of the last part of the voice model, which turns frames into sound, to get the frames themselves."""
+
+    def forward(self, frames, g=None):
+        return frames
+
+
+class Sound(torch.nn.Module):
+    """Only that last part. It looks 12 frames ahead and back, so it can work on a sentence piece by piece."""
+
+    def __init__(self, model):
+        super().__init__()
+        self.dec = model.dec
+        self.speaker = model.emb_g(torch.zeros(1, dtype=torch.long)).unsqueeze(-1).detach()
+
+    def forward(self, frames):
+        return self.dec(frames, g=self.speaker)[0, 0]
+
+
 class English(torch.nn.Module):
     """The voice model with everything that never changes for her filled in."""
 
@@ -46,25 +67,43 @@ class English(torch.nn.Module):
         language = (torch.cumsum(torch.ones_like(sounds), 1) - 1) % 2 * 2  # English, with a blank around each sound
         speaker = torch.zeros(1, dtype=torch.long)
         return self.model.infer(sounds, count, speaker, tones, language, none, none, meaning, style, length_scale=length,
-                                noise_scale=DEFAULT_NOISE, noise_scale_w=DEFAULT_NOISEW, sdp_ratio=DEFAULT_SDP_RATIO)[0][0, 0]
+                                noise_scale=DEFAULT_NOISE, noise_scale_w=DEFAULT_NOISEW, sdp_ratio=DEFAULT_SDP_RATIO)[0]
 
 
-def make_voice(out):
+class Whole(English):
+    def forward(self, *inputs):
+        return super().forward(*inputs)[0, 0]
+
+
+def make_voice(out, app=False):
     folder = Path(snapshot_download(VOICE_REPO, revision=VOICE_REVISION, allow_patterns=[f"{VOICE_DIR}/*"])) / VOICE_DIR
     tts = TTSModel(folder / VOICE_FILE, folder / "config.json", folder / "style_vectors.npy", "cpu")
     tts.load()
     vectors = np.load(folder / "style_vectors.npy")
     styles = {name: (vectors[0] + (vectors[i] - vectors[0]) * DEFAULT_STYLE_WEIGHT).astype(np.float32)
               for name, i in tts.style2id.items()}
-    np.savez(out / "styles.npz", **styles)
     n = 41
     example = (torch.randint(1, 100, (1, n)), torch.randint(7, 10, (1, n)), torch.randn(1, 1024, n),
                torch.from_numpy(styles["Neutral"])[None], torch.ones(1))
+    inputs = ["sounds", "tones", "meaning", "style", "length"]
+    sizes = {"sounds": {1: "n"}, "tones": {1: "n"}, "meaning": {2: "n"}}
+    net = tts._TTSModel__net_g.eval()
+    if app:
+        export(Sound(net), (torch.randn(1, 192, 60),), out / "sound.onnx", ["frames"], "audio",
+               {"frames": {2: "t"}, "audio": {0: "samples"}})
+        net.dec = Frames()
+        export(English(net), example, out / "melody.onnx", inputs, "frames", {**sizes, "frames": {2: "t"}})
+    else:
+        np.savez(out / "styles.npz", **styles)
+        export(Whole(net), example, out / "voice.onnx", inputs, "audio", {**sizes, "audio": {0: "samples"}})
+    return styles
+
+
+def export(model, example, path, inputs, output, sizes):
     with torch.no_grad():
-        torch.onnx.export(English(tts._TTSModel__net_g).eval(), example, out / "voice.onnx", dynamo=False, opset_version=17,
-                          input_names=["sounds", "tones", "meaning", "style", "length"], output_names=["audio"],
-                          dynamic_axes={"sounds": {1: "n"}, "tones": {1: "n"}, "meaning": {2: "n"}, "audio": {0: "samples"}})
-    halve(out / "voice.onnx")
+        torch.onnx.export(model.eval(), example, path, dynamo=False, opset_version=17,
+                          input_names=inputs, output_names=[output], dynamic_axes=sizes)
+    halve(path)
 
 
 def halve(path):
@@ -83,10 +122,21 @@ def halve(path):
     onnx.save(model, path)
 
 
-def make_language(out):
-    """8-bit weights in blocks. Plain dynamic quantization changed this model's output far too much."""
+def make_language(out, small=False):
+    """8-bit weights in blocks. Plain dynamic quantization changed this model's output far too much.
+
+    small stores the feed-forward half in 4 bits. That moves her melody about 40 times less than her own
+    randomness does between two readings of the same sentence.
+    """
     model = onnx.load(hf_hub_download(ONNX_REPO, "model.onnx", revision=ONNX_REVISION))
-    quantizer = MatMulNBitsQuantizer(model, block_size=32, is_symmetric=True, accuracy_level=4, bits=8)
+    options = dict(block_size=32, accuracy_level=4)
+    if small:
+        wide = {t.name for t in model.graph.initializer if 4096 in t.dims}
+        others = [n.name for n in model.graph.node if n.op_type == "MatMul" and not wide & set(n.input)]
+        quantizer = MatMulNBitsQuantizer(model, is_symmetric=False, bits=4, nodes_to_exclude=others, **options)
+        quantizer.process()
+        model = quantizer.model.model
+    quantizer = MatMulNBitsQuantizer(model, is_symmetric=True, bits=8, **options)
     quantizer.process()
     with tempfile.TemporaryDirectory() as tmp:
         onnx.save(quantizer.model.model, f"{tmp}/language.onnx")
@@ -94,7 +144,7 @@ def make_language(out):
                          op_types_to_quantize=["Gather"])
 
 
-def make_text(out):
+def make_text(out, app_styles=None):
     bert = snapshot_download(BERT_REPO, revision=BERT_REVISION, allow_patterns=["*config.json", "spm.model"])
     tokenizer = bert_models.load_tokenizer(Languages.EN, bert)
     pieces = json.loads(tokenizer.backend_tokenizer.to_str())["model"]["vocab"]
@@ -106,11 +156,42 @@ def make_text(out):
     words = {word: sounds[0] for word, sounds in cmudict.dict().items()}
     words |= {word: _g2p(word) for word in _g2p.homograph2features}
     sounds = [_g2p.idx2p[i] for i in range(len(_g2p.idx2p))]
-    (out / "text.json").write_text(json.dumps({"pieces": pieces, "words": words, "sounds": sounds}))
-    np.savez(out / "text.npz", **_g2p.variables)
+    if app_styles is None:
+        (out / "text.json").write_text(json.dumps({"pieces": pieces, "words": words, "sounds": sounds}))
+        np.savez(out / "text.npz", **_g2p.variables)
+        return
+
+    from style_bert_vits2.nlp.english.g2p import eng_dict
+    from style_bert_vits2.nlp.symbols import SYMBOLS
+
+    # Two lists disagree on some words, and which one counts depends on how a word is written. "-" is "not in this list".
+    known = {word.lower(): [s for syllable in syllables for s in syllable] for word, syllables in eng_dict.items()}
+    other = {word: words.get(word, ["-"]) for word in sorted({*known, *words}) if words.get(word) != known.get(word)}
+
+    def lines(name, rows):
+        (out / name).write_text("".join(f"{row}\n" for row in rows))
+
+    lines("pieces.txt", (f"{piece}\t{score!r}" for piece, score in pieces))
+    lines("known.txt", (f"{word}\t{' '.join(found)}" for word, found in known.items()))
+    lines("other.txt", (f"{word}\t{' '.join(found)}" for word, found in other.items()))
+    lines("sounds.txt", sounds)
+    lines("symbols.txt", SYMBOLS)
+    with (out / "numbers.bin").open("wb") as f:
+        arrays = {**_g2p.variables, **{f"style {name}": style for name, style in app_styles.items()}}
+        f.write(struct.pack(">i", len(arrays)))
+        for name, array in arrays.items():
+            f.write(struct.pack(">H", len(name)) + name.encode() + struct.pack(f">i{array.ndim}i", array.ndim, *array.shape))
+            f.write(array.astype(">f4").tobytes())
 
 
 def main():
+    if sys.argv[1] == "--app":
+        out = HERE / "app/src/voice/voice"
+        out.mkdir(parents=True, exist_ok=True)
+        make_text(out, make_voice(out, app=True))
+        make_language(out, small=True)
+        print("Made", out)
+        return
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     make_text(out)

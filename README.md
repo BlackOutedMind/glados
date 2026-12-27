@@ -7,7 +7,7 @@ A sarcastic assistant for a homelab: chat, voice, a Discord bot, music, a todo l
 | [`orchestrator/`](orchestrator/README.md) | management server | One address for chat and speech. Picks a machine that is free |
 | [`node/`](node/README.md) | each GPU machine | Ollama, and a small service that says whether the machine is free |
 | [`voice/`](voice/README.md) | each GPU machine | Her speech and her hearing |
-| [`phone/`](phone/README.md) | an Android phone | Optional: her speech on a fast phone, so no computer has to do it |
+| [`phone/`](phone/README.md) | an Android phone | Optional: her speech on a fast phone, so no computer has to do it, and an app that also listens and shows her |
 | [`openwebui/`](openwebui/README.md) | management script | Her personality, tools and speech settings for Open WebUI |
 | [`bot/`](bot/README.md) | management server | Discord: talk, calls, game nights, memes, and Grafana's critical alerts |
 | [`music/`](music/README.md) | Tesla P4 VM | Music from the library, Spotify and the radio |

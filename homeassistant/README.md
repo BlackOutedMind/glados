@@ -18,6 +18,8 @@ Her personality comes with the model. `prompt.md` only says what she can do here
 
 ## "Hey GLaDOS" on a phone
 
+On a fast phone, the [GLaDOS app](../phone/app/README.md) does this and makes her voice too. On any other, or to try it first:
+
 [Ava](https://github.com/brownard/Ava), an Android app, listens on the phone and sends sound to Home Assistant only after the wake word. Needs Android 8 or newer and a phone that stays plugged in.
 
 1. Install Ava, allow the microphone, and set its battery use to unrestricted.
