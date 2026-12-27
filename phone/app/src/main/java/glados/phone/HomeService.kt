@@ -138,7 +138,7 @@ class HomeService : Service() {
             kotlinx.coroutines.runBlocking { made.say("Hello.").collect {} }   // the first one is slow
             voice = made
             journal.add("Her voice is ready on ${cores.size} cores after ${(SystemClock.elapsedRealtime() - start) / 1000} s")
-            voiceServer = VoiceServer(VOICE_PORT, made, journal::add).also { it.start() }
+            voiceServer = VoiceServer(VOICE_PORT, made.styles, { text, style -> made.say(text, style) }, journal::add).also { it.start() }
             trouble("voice", null)
             satellite.change { copy(voice = true) }
         } catch (e: Exception) {

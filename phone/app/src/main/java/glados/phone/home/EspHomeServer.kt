@@ -76,8 +76,6 @@ class EspHomeServer(
 
         fun start() {
             clients += this
-            socket.tcpNoDelay = true
-            socket.soTimeout = SILENCE_MS
             thread(name = "home out") {
                 try {
                     val out = socket.getOutputStream()
@@ -93,6 +91,9 @@ class EspHomeServer(
             }.also { writer ->
                 thread(name = "home in") {
                     try {
+                        // Fails if the other side has already hung up
+                        socket.tcpNoDelay = true
+                        socket.soTimeout = SILENCE_MS
                         val input = DataInputStream(socket.getInputStream().buffered())
                         while (true) handle(Wire.read(input))
                     } catch (e: IOException) {

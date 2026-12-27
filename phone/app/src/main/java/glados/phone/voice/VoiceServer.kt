@@ -1,7 +1,9 @@
 package glados.phone.voice
 
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.DataInputStream
 import java.io.IOException
@@ -14,7 +16,12 @@ import java.nio.ByteOrder
 import kotlin.concurrent.thread
 
 /** Her voice for the rest of the home, over the Wyoming protocol. The orchestrator asks for it here. */
-class VoiceServer(private val port: Int, private val voice: Voice, private val log: (String) -> Unit) : AutoCloseable {
+class VoiceServer(
+    private val port: Int,
+    private val styles: Set<String>,
+    private val say: (sentence: String, style: String?) -> Flow<ShortArray>,
+    private val log: (String) -> Unit,
+) : AutoCloseable {
     @Volatile private var closed = false
     @Volatile private var server: ServerSocket? = null
 
@@ -34,11 +41,12 @@ class VoiceServer(private val port: Int, private val voice: Voice, private val l
         }
     }
 
+    // An exception that gets out of here closes the whole app, and anyone on the network can connect.
     private fun serve(client: Socket) = client.use {
-        client.soTimeout = 60_000
-        val input = DataInputStream(client.getInputStream().buffered())
-        val out = client.getOutputStream().buffered(1 shl 16)
         try {
+            client.soTimeout = 60_000
+            val input = DataInputStream(client.getInputStream().buffered())
+            val out = client.getOutputStream().buffered(1 shl 16)
             while (true) {
                 val (type, data) = read(input) ?: break
                 when (type) {
@@ -47,13 +55,15 @@ class VoiceServer(private val port: Int, private val voice: Voice, private val l
                 }
             }
         } catch (_: IOException) {   // it hung up
+        } catch (e: JSONException) {
+            log("${client.inetAddress.hostAddress} doesn't speak Wyoming: ${e.message?.take(80)}")
         }
     }
 
     private fun speak(request: JSONObject, out: OutputStream) = runBlocking {
         val format = JSONObject().put("rate", Voice.RATE).put("width", 2).put("channels", 1)
         val style = request.optJSONObject("voice")?.optString("name")
-        val parts = SpeechText.sentences(SpeechText.clean(request.optString("text"))).map { voice.say(it, style) }
+        val parts = SpeechText.sentences(SpeechText.clean(request.optString("text"))).map { say(it, style) }
         val gap = ShortArray(Voice.RATE / 6)
         var started = false
         suspend fun play(sound: ShortArray) {
@@ -85,7 +95,7 @@ class VoiceServer(private val port: Int, private val voice: Voice, private val l
         fun named(name: String, text: String) = JSONObject().put("name", name).put("description", text).put("installed", true)
             .put("version", JSONObject.NULL)
             .put("attribution", JSONObject().put("name", "WarriorMama777").put("url", "https://huggingface.co/WarriorMama777/GLaDOS_TTS"))
-        val voices = JSONArray((listOf("glados") + voice.styles).map { named(it, it).put("languages", JSONArray(listOf("en"))) })
+        val voices = JSONArray((listOf("glados") + styles).map { named(it, it).put("languages", JSONArray(listOf("en"))) })
         return JSONObject().put("tts", JSONArray().put(named("glados-phone", "GLaDOS, on a phone").put("voices", voices)))
     }
 

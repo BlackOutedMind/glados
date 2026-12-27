@@ -50,7 +50,8 @@ object Wire {
             if (start != 0) throw IOException("Home Assistant wants an encrypted connection. Remove the encryption key there")
             val size = number(input)
             val type = number(input)
-            if (size > MAX_SIZE) throw IOException("a message of $size bytes")
+            if (size !in 0..MAX_SIZE)   // a long number can come out negative
+                throw IOException("a message of $size bytes")
             val body = ByteArray(size).also(input::readFully)
             return (PARSERS[type] ?: continue).parseFrom(body)
         }

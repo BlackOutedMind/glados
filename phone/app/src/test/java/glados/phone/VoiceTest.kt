@@ -38,7 +38,7 @@ class VoiceTest {
                 File(folder, "app.raw").outputStream().use { out -> sound.forEach { out.write(it.toInt()); out.write(it.toInt() shr 8) } }
             }
 
-            VoiceServer(18201, voice, ::println).use { server ->
+            VoiceServer(18201, voice.styles, { text, style -> voice.say(text, style) }, ::println).use { server ->
                 server.start()
                 Thread.sleep(300)
                 Socket("localhost", 18201).use { socket ->
