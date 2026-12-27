@@ -20,15 +20,7 @@ class WakeWords(private val words: List<Word>) : AutoCloseable {
         private val buffer = ByteBuffer.allocateDirect(input.numBytes()).order(ByteOrder.nativeOrder())
         private val out = ByteBuffer.allocateDirect(1)
         private val recent = ArrayDeque<Float>()
-        private var pause = 0
-
-        /** The best average since the last [reset], for the log. */
-        var best = 0f
-            private set
-
-        fun reset() {
-            best = 0f
-        }
+        private var heard = false   // and the model hasn't let go of it yet, which can take longer than a second
 
         /** True once, when the phrase was just said. */
         fun hear(features: FloatArray, sensitivity: Float?): Boolean {
@@ -40,16 +32,11 @@ class WakeWords(private val words: List<Word>) : AutoCloseable {
             buffer.rewind()
             recent += ((out.get(0).toInt() and 0xff) - outScale.zeroPoint) * outScale.scale
             if (recent.size > window) recent.removeFirst()
-            if (pause > 0) {
-                pause--
-                return false
-            }
             if (recent.size < window) return false
             val average = recent.average().toFloat()
-            best = maxOf(best, average)
-            if (average <= (sensitivity ?: cutoff)) return false
-            recent.clear()
-            pause = PAUSE
+            if (average < cutoff / 2) heard = false
+            if (heard || average <= (sensitivity ?: cutoff)) return false
+            heard = true
             return true
         }
 
@@ -85,7 +72,6 @@ class WakeWords(private val words: List<Word>) : AutoCloseable {
 
     companion object {
         private const val STEP = 160       // 10 ms
-        private const val PAUSE = 30       // steps of the model, about a second
 
         fun load(assets: AssetManager, json: String): Word {
             val about = JSONObject(assets.open(json).bufferedReader().readText())
