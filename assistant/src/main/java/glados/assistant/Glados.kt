@@ -8,6 +8,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.SystemClock
+import android.system.Os
 import glados.assistant.phone.Done
 import glados.assistant.phone.Reminders
 import glados.assistant.phone.Tools
@@ -51,6 +52,8 @@ class GladosApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // The voice's runtime reports to Microsoft otherwise. This only counts before its library loads.
+        Os.setenv("ORT_DISABLE_TELEMETRY", "1", true)
         Reminders(this).catchUp()
     }
 }

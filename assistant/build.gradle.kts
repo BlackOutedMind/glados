@@ -11,8 +11,8 @@ android {
         applicationId = "glados.assistant"
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         // Phones are arm64. For an emulator: -Pabi=x86_64
         ndk { abiFilters += (findProperty("abi") as String?) ?: "arm64-v8a" }
         // A fixed version, checked against its hash in BrainFile.kt.

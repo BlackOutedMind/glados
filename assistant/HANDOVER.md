@@ -40,7 +40,7 @@ The emulator had no hardware acceleration and was far too slow for the real Gemm
 
 Two faults turned up there and were fixed:
 
-- onnxruntime's Android library reports usage to Microsoft. The manifest removes the part that sends it, and `Onnx.kt` turns it off. Check this again when updating the library.
+- onnxruntime's Android library reports usage to Microsoft. The manifest removes the part that sends it, `GladosApp` sets `ORT_DISABLE_TELEMETRY` before the library loads, and `Onnx.kt` calls `setTelemetry(false)`, which alone can let a first report through. Check this again when updating the library.
 - Any failure to load turned the graphics chip off for good. Now only when the processor does work.
 
 ## Not tried
