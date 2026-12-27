@@ -56,5 +56,6 @@ On the desktop, `hosts/desktop/ai-node-busy.nix` writes the file that says it is
 | `ORCHESTRATOR_URL` | `http://192.168.1.110:11434` | Where it learns the shared model |
 | `LLM_NUM_CTX` | `12288` | Same as the orchestrator's |
 | `OLLAMA_KEEP_ALIVE` | `30m` | How long an unused model stays loaded. `5m` on the machine that speaks first |
+| `LLAMA_ARG_CACHE_RAM` | `2048` | MiB of normal memory for saved conversations, about 300 each. Too low, and she reads everything again when voice and Discord take turns. Set it higher on a machine with memory to spare |
 | `WARMUP` | `1` | Load the model as soon as the machine is free. `0` on the machine that speaks first |
 | `AI_NODE_DIR` | `/var/lib/ai-node` | Folder of the busy file |
