@@ -34,6 +34,8 @@ PATIENCE_PER_LETTER = 0.05 # about twice what the phone needs. The server's proc
 HEARING_SECONDS = 15       # the same for speech-to-text, which takes 1 to 3
 AVOID_SECONDS = 60         # how long a machine that was too slow is only used when no other is left
 SHORTEST_PIECE = 12        # letters. Shorter sentences are made together with the next one
+FIRST_PIECE = 25           # letters. A long first sentence is cut at commas, each after this many, so that she starts sooner
+LONG_SENTENCE = 60         # letters
 STT_RATE = 16000
 CHUNK_BYTES = 8192
 STYLES = ["Neutral", "Standard", "Deep", "Light", "Standard_02"]  # as in voice/server.py
@@ -112,12 +114,21 @@ class Pieces:
     """Cuts a text that arrives bit by bit into sentences, as voice/speech_text.py does with a whole one."""
 
     def __init__(self):
-        self.text = ""
+        self.text, self.first = "", True
 
     def add(self, text):
         """The sentences that are complete now."""
         self.text += text
-        done, start = [], 0
+        done = []
+        # The phone makes about 26 letters a second and she says about 11, so each part is ready before she gets there.
+        while self.first and "```" not in self.text:
+            sentence = re.match(r".*?[.!?](?=\s)|[^\n]*", self.text)[0]
+            comma = re.compile(r"[,;:](?=\s)").search(sentence, FIRST_PIECE)
+            if not comma or len(sentence) < LONG_SENTENCE or len(sentence) - comma.end() < SHORTEST_PIECE:
+                break
+            done.append(self.text[:comma.end()].strip())
+            self.text = self.text[comma.end():].lstrip()
+        start = 0
         for end in re.finditer(r"(?<=[.!?])\s+|\n+", self.text):
             piece = self.text[start:end.start()]
             # A piece of code stays in one piece, or the voice nodes can't tell that it isn't for reading out.
@@ -125,6 +136,7 @@ class Pieces:
                 done.append(piece.strip())
                 start = end.end()
         self.text = self.text[start:]
+        self.first = self.first and not start
         return done
 
     def rest(self):

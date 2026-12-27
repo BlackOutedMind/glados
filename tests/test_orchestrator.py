@@ -243,6 +243,12 @@ class Speech(unittest.IsolatedAsyncioTestCase):
         whole = speech.Pieces()
         expected = [*whole.add(text), *whole.rest()]
         self.assertEqual(expected, ["1. Buy the milk.", "Yes! Then:\n```\nprint(1). Now go on.\n\nx\n```", "Done with that.", "Bye"])
+        # Only a long first sentence is cut at a comma.
+        long = "Oh, how thoughtful of you to ask, the forecast says that it rains all day tomorrow. Take an umbrella, a coat, a hat, and another umbrella for the first one."
+        whole = speech.Pieces()
+        self.assertEqual(whole.add(long)[:2], ["Oh, how thoughtful of you to ask,", "the forecast says that it rains all day tomorrow."])
+        self.assertEqual(whole.rest(), [long[long.index("Take"):]])
+        self.assertEqual(speech.Pieces().add("It is seventy degrees outside, as usual. Bye"), ["It is seventy degrees outside, as usual."])
         bits, found = speech.Pieces(), []
         for letter in text:
             found += bits.add(letter)
