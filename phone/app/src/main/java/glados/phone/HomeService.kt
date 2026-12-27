@@ -274,7 +274,11 @@ class HomeService : Service() {
         getSystemService(NsdManager::class.java).registerService(info, NsdManager.PROTOCOL_DNS_SD, registration)
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Android brought her back after closing her. Without the screen it may give her a silent microphone.
+        if (intent == null) Guard.open(this, "Android")
+        return START_STICKY
+    }
 
     override fun onDestroy() {
         if (running.value === this) {

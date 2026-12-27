@@ -17,12 +17,16 @@ import android.provider.Settings as Android
 class Guard : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         watch(context)
-        if (HomeService.running.value != null || !Android.canDrawOverlays(context)) return
-        Journal(java.io.File(context.filesDir, "journal.txt")).add("Opened by ${intent.action?.substringAfterLast('.') ?: "the guard"}")
-        context.startActivity(Intent(context, FaceActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        if (HomeService.running.value == null) open(context, intent.action?.substringAfterLast('.') ?: "guard")
     }
 
     companion object {
+        fun open(context: Context, by: String) {
+            if (!Android.canDrawOverlays(context)) return
+            Journal(java.io.File(context.filesDir, "journal.txt")).add("Opened by $by")
+            context.startActivity(Intent(context, FaceActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+
         fun watch(context: Context) {
             val again = PendingIntent.getBroadcast(context, 0, Intent(context, Guard::class.java).setAction("guard"), PendingIntent.FLAG_IMMUTABLE)
             context.getSystemService(AlarmManager::class.java)

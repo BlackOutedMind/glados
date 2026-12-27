@@ -12,6 +12,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import glados.phone.home.Cue
@@ -141,7 +143,9 @@ class Speaker(private val context: Context, private val voice: () -> Voice?, pri
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean) =
                 DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(meter)).build()
         }
-        val player = ExoPlayer.Builder(context, renderers).build()
+        // One more try, not the usual three: her own voice is waiting to take over.
+        val sources = DefaultMediaSourceFactory(context).setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(1))
+        val player = ExoPlayer.Builder(context, renderers).setMediaSourceFactory(sources).build()
         val done = CompletableDeferred<Unit>()
         player.setAudioAttributes(androidx.media3.common.AudioAttributes.Builder().setUsage(C.USAGE_ASSISTANT)
             .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), false)
