@@ -11,6 +11,6 @@ internal object Onnx {
             setGlobalIntraOpNumThreads(4)
             setGlobalInterOpNumThreads(1)
         }
-        OrtEnvironment.getEnvironment(OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR, "glados", options)
+        OrtEnvironment.getEnvironment(OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR, "glados", options).apply { setTelemetry(false) }
     }
 }

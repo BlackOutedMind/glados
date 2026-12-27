@@ -2,9 +2,9 @@
 
 An Android app in which all of her runs on the phone: hearing, thinking and talking. Hold the assistant button or tap her, say what you want, and she does it on the phone. She needs neither the homelab nor an account. Android 12 or newer, a fast 64-bit ARM phone, about 6 GB of free storage, and preferably 12 GB of memory.
 
-This is a project of its own. It shares no code with the rest of the repository, so the folder can move to another one as it is. [`../phone/app`](../phone/app) is the other app, which gives Home Assistant ears and a voice.
+This is a project of its own. It shares no code with the rest of the repository, so the folder can move to another one as it is. The glados repository has another app, `phone/app`, which gives Home Assistant ears and a voice.
 
-**Tried on an emulated phone only, not yet on a real one.** How fast she is there is not known.
+**Not yet tried on a real phone.** How fast she is there is not known. [HANDOVER.md](HANDOVER.md) lists what was tested, and how.
 
 | You say | What happens |
 | --- | --- |
@@ -59,7 +59,7 @@ python measure/replies.py gemma-4-E2B-it.litertlm         # what she says, to re
 
 ## Build it
 
-Needs the Android SDK, with the versions in `build.gradle.kts`, and Java 21. First make her voice (step 1 in `phone/README.md` of this repository, with `python phone/convert.py --app`) and put it in `src/voice/voice/`, or build without it with `-Pvoice=no`. Then:
+Needs the Android SDK, with the versions in `build.gradle.kts`, and Java 21. Her voice files go in `src/voice/voice/`. [HANDOVER.md](HANDOVER.md) says how to take them out of an existing installer. `-Pvoice=no` builds without them. Then:
 
 ```bash
 export GLADOS_KEYSTORE=/path/to/glados.jks GLADOS_KEYSTORE_PASSWORD=...

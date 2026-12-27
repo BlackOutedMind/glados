@@ -168,10 +168,11 @@ class Glados(private val app: Context) {
                 return make(true)
             } catch (e: Exception) {
                 journal.add("The graphics chip doesn't work for her brain: $e")
-                settings.graphics = false
             } finally {
                 settings.trying = false
             }
+            // Only if the processor can do it, it was the graphics chip's fault, and not a lack of memory.
+            return make(false).also { settings.graphics = false }
         }
         return make(false)
     }
