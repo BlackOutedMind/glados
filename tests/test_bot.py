@@ -540,6 +540,12 @@ class MusicInACall(unittest.IsolatedAsyncioTestCase):
         self.assertIn("The radio is on, with queen", await self.tool("play_radio", query="queen"))
         self.assertIn("another call", await self.tool("play_radio", self.bea))
         self.assertIn("not in a call", await self.tool("skip_song", self.bea))
+        self.assertIn("not in a call", await self.tool("clear_queue", self.bea))
+        self.box.waiting.append(jukebox.Song("z", "u"))
+        self.assertIn("The queue is empty now", await self.tool("clear_queue"))
+        self.assertTrue(self.box.current)
+        self.assertEqual((len(self.box.waiting), self.box.repeat), (0, "off"))
+        self.assertIn("already empty", await self.tool("clear_queue"))
         self.bot.settings.music_url = "http://music"
         with mock.patch.object(self.bot, "music_was_stopped", mock.AsyncMock()) as told, mock.patch.object(self.bot, "may_use_todos", lambda m: m is self.ana):
             self.assertIn("not in a call", await self.tool("stop_music", self.bea))
@@ -611,6 +617,46 @@ class Pieces(unittest.TestCase):
     def test_minecraft_facts(self):
         self.assertEqual(minecraft.describe({"id": 3, "type": "server_offline", "data": {"reason": "crash"}}),
                          "Minecraft server is offline. (reason: crash)")
+
+
+class OnlineOrAway(unittest.IsolatedAsyncioTestCase):
+    async def test_follows_the_model(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        her, sent, answers = bot.Glados(bot.Settings({"DATA_DIR": folder.name})), [], []
+
+        async def status():
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        async def change(status):
+            if broken:
+                raise OSError("no connection")
+            sent.append(str(status))
+
+        her.orchestrator_status, her.change_presence, her.is_ready = status, change, lambda: True
+        her.profile_checked, her._connection.user, broken = True, "GLaDOS", False
+
+        async def check(*new):
+            answers.extend(new)
+            for _ in new:
+                await her.show_status.coro(her)
+            found = sent[:]
+            sent.clear()
+            return found
+
+        on, off = {"llm_loaded": True}, {"llm_loaded": False}
+        self.assertEqual(await check(on, on, off, off, on), ["online", "idle", "online"])   # only changes are sent
+        self.assertEqual(await check(bot.aiohttp.ClientError(), TimeoutError()), ["idle"])
+        self.assertEqual(await check({}), ["online"])   # an older orchestrator
+        await her.on_ready()                            # signed in again: Discord forgot it
+        self.assertEqual(await check(on), ["online"])
+        broken = True
+        self.assertEqual(await check(off), [])
+        broken = False
+        self.assertEqual(await check(off), ["idle"])    # tried again
 
 
 if __name__ == "__main__":

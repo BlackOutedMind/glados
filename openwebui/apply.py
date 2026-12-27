@@ -4,6 +4,7 @@
   apply.py --print    show what would be sent, contact nothing
   apply.py            create or update the two models and the router
   apply.py --voice    only set the speech settings from voice.toml
+  apply.py --default  only make her the model that new chats start with
 
 Needs OPENWEBUI_URL and OPENWEBUI_API_KEY (an admin's key). Set TODO_TOKEN and
 MUSIC_TOKEN as well to give her the todo list and the music. Only the ids named
@@ -81,6 +82,7 @@ def build_tool_server(tool, token):
         "type": "openapi",
         "auth_type": "bearer",
         "key": token,
+        "headers": tool.get("headers") or {},
         "config": {"enable": True},
         "info": {"id": tool["id"], "name": tool["name"], "description": tool["name"]},
     }
@@ -122,11 +124,14 @@ def main():
     parser.add_argument("--config", type=Path, default=Path(__file__).with_name("chat.toml"))
     parser.add_argument("--print", action="store_true", dest="show", help="print the payloads and exit")
     parser.add_argument("--voice", action="store_true", help="set the speech settings instead of the chat models")
+    parser.add_argument("--default", action="store_true", help="make her the model that new chats start with")
     parser.add_argument("--voice-config", type=Path, default=Path(__file__).with_name("voice.toml"))
     args = parser.parse_args()
 
     if args.voice:
         apply_voice(args)
+    elif args.default:
+        apply_default(args)
     else:
         apply_chat(args)
 
@@ -148,6 +153,18 @@ def apply_voice(args):
     current = call(url, key, "GET", "/api/v1/audio/config")
     call(url, key, "POST", "/api/v1/audio/config/update", build_audio(voice, current))
     print("Done. Reload Open WebUI, open a GLaDOS chat and press the call button.")
+
+
+def apply_default(args):
+    router = load_config(args.config)["router"]
+    if args.show:
+        print(json.dumps({"DEFAULT_MODELS": router["id"]}, indent=2))
+        return
+    url, key = connect()
+    current = call(url, key, "GET", "/api/v1/configs/models")
+    # The endpoint wants the full set. The pinned models and their order stay as they are.
+    call(url, key, "POST", "/api/v1/configs/models", {**current, "DEFAULT_MODELS": router["id"]})
+    print(f"Done. New chats start with \"{router['name']}\". Before: {current.get('DEFAULT_MODELS') or 'no default'}.")
 
 
 def exists(base_url, key, model_id):

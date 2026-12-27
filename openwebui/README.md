@@ -7,7 +7,7 @@ You pick **GLaDOS** in Open WebUI. Its router sends the chat to one of two model
 | `glados-chat` | Gemma 4 E4B | `persona/glados.md` | everything else |
 | `glados-code` | K2-Horizon 7B | `persona/glados-coding.md` | chats that match `code_pattern` in `chat.toml` |
 
-`persona/capabilities.md` is added to both. It gives her the date and time, and stops her claiming she switched off lights she isn't connected to.
+`persona/capabilities.md` is added to both. It gives her the date and time, and stops her claiming she did something she has no tool for.
 
 Once a chat has turned to code it stays on the coding model. Start a new chat to go back.
 
@@ -33,9 +33,13 @@ Run step 3 again after changing a prompt or `chat.toml`. It overwrites edits mad
 
 ## Todo list and music
 
-Set `TODO_TOKEN` and `MUSIC_TOKEN` when running `apply.py` and both models can use them. Set up the services first: `todo/README.md` and `music/README.md`. A tool whose token isn't set is switched off. After an update that adds actions to `todo/` or `music/`, run it again: Open WebUI remembers the old list until then.
+Set `TODO_TOKEN` and `MUSIC_TOKEN` when running `apply.py` and both models can use them. `TODO_TOKEN` covers much more than the todo list: also the weather, the receiver, shows, servers, computers and consoles, movie requests, and the lights and other devices exposed to Assist. Set up the services first: `todo/README.md` and `music/README.md`. A tool whose token isn't set is switched off. After an update that adds actions to `todo/` or `music/`, run it again: Open WebUI remembers the old list until then.
 
 Only admins can use them until you give others access to the two connections in the admin settings.
+
+## Default model
+
+`apply.py --default` makes new chats start with GLaDOS. The other models stay in the picker. It is for everyone, but a default that somebody set for themselves in the picker wins over it. It prints the old default, which you can set again under Admin Settings > Models.
 
 ## Voice and Call Mode
 

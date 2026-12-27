@@ -1,0 +1,128 @@
+# Reminders: Assist sets them through todo/server.py, which keeps them and runs glados_say_reminder here when it is time.
+# Copy to <Home Assistant config>/packages/. See homeassistant/README.md. With other phones, change the entity ids at the end.
+#
+# Needs in secrets.yaml:   glados_todo_auth: "Bearer <TODO_TOKEN from todo/.env>"   (the same one as for the to-do lists)
+
+rest_command:
+  glados_reminders:
+    url: "http://192.168.1.140:8771/{{ action }}"
+    method: post
+    headers:
+      Authorization: !secret glados_todo_auth
+    content_type: "application/json"
+    payload: "{{ {'about': about | default('') | string, 'when': when | default('') | string} | to_json }}"
+    timeout: 30
+
+script:
+  glados_set_reminder:
+    alias: Set a reminder
+    description: >-
+      Sets a reminder, for "remind me to call mom at 5", "remind me about the oven in 20 minutes" or "remind me every Monday to take out the
+      trash". It is said out loud at home and sent on Discord when it is time. Tell the user the returned message.
+    mode: queued
+    fields:
+      about:
+        name: About
+        description: "What to do, without the time, such as call mom."
+        example: "call mom"
+        required: true
+        selector:
+          text:
+      when:
+        name: When
+        description: "Day and time in the user's own words, such as tomorrow at 9, in 20 minutes, or every Monday at 8 PM. Leave out if they gave none."
+        example: "tomorrow at 9"
+        required: false
+        selector:
+          text:
+    sequence:
+      - action: rest_command.glados_reminders
+        data:
+          action: set_reminder
+          about: "{{ about | default('', true) }}"
+          when: "{{ when | default('', true) }}"
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          content: "{{ (answer | default({})).get('content') or {} }}"
+          result:
+            message: >-
+              {{ content.get('result') or content.get('error') or 'The reminder service does not answer. Nothing was changed.' }}
+      - stop: Done
+        response_variable: result
+
+  glados_list_reminders:
+    alias: Read the reminders
+    description: >-
+      Reads the reminders that are set, for "what reminders do I have?". Takes no arguments. Tell the user the returned message.
+    mode: queued
+    sequence:
+      - action: rest_command.glados_reminders
+        data:
+          action: list_reminders
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          content: "{{ (answer | default({})).get('content') or {} }}"
+          result:
+            message: >-
+              {{ content.get('result') or content.get('error') or 'The reminder service does not answer. The reminders are unknown.' }}
+      - stop: Done
+        response_variable: result
+
+  glados_cancel_reminder:
+    alias: Cancel a reminder
+    description: >-
+      Cancels a reminder, for "cancel the reminder about the oven" or "delete all my reminders". Tell the user the returned message.
+    mode: queued
+    fields:
+      about:
+        name: About
+        description: "A few words of the reminder, or all."
+        example: "oven"
+        required: true
+        selector:
+          text:
+    sequence:
+      - action: rest_command.glados_reminders
+        data:
+          action: cancel_reminder
+          about: "{{ about | default('', true) }}"
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          content: "{{ (answer | default({})).get('content') or {} }}"
+          result:
+            message: >-
+              {{ content.get('result') or content.get('error') or 'The reminder service does not answer. Nothing was changed.' }}
+      - stop: Done
+        response_variable: result
+
+  # Run by todo/server.py when a reminder is due. Don't expose this one.
+  glados_say_reminder:
+    alias: GLaDOS says a reminder
+    mode: queued
+    fields:
+      message:
+        name: Message
+        required: true
+        selector:
+          text:
+    sequence:
+      - variables:
+          phone: >
+            {{ ['assist_satellite.oneplus_assist_satellite', 'assist_satellite.android_voice_assistant_assist_satellite']
+               | select('has_value') | first | default('') }}
+          result:
+            message: "{{ 'said' if phone else 'no phone is online' }}"
+      - if:
+          - condition: template
+            value_template: "{{ phone != '' }}"
+        then:
+          - action: assist_satellite.announce
+            target:
+              entity_id: "{{ phone }}"
+            data:
+              message: "{{ message[:500] }}"
+      - stop: Done
+        response_variable: result

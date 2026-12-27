@@ -1,6 +1,6 @@
 # Home Assistant
 
-Makes her the voice assistant, and gives her the to-do lists, music, the weather forecast, the receiver, shows on a Fire TV, power for computers and consoles, and requests for movies and shows. Tested with Home Assistant 2026.12.2.
+Makes her the voice assistant, and gives her the to-do lists, reminders, your calendar, music, the weather forecast, the receiver, shows on a Fire TV, power for computers and consoles, and requests for movies and shows. Tested with Home Assistant 2026.12.2.
 
 ## Voice and chat
 
@@ -24,7 +24,8 @@ On a fast phone, the [GLaDOS app](../phone/app/README.md) does this and makes he
 
 1. Install Ava, allow the microphone, and set its battery use to unrestricted.
 2. Copy the `wakeword` folder to the phone. In Ava's settings, choose it under **Custom wake words** and pick **Hey GLaDOS**. Then start the service.
-3. Under Settings > Devices & services, add the discovered **ESPHome** device, or the phone's address with port 6053, and choose her assistant for it.
+3. In Ava's settings under **Sounds**, choose `listening.wav` from the same folder as the **Custom wake sound**, and turn on **Error sound**. Ava doesn't hear you until its wake sound has ended, and its own takes a second, so the start of a quick command gets lost. Without the error sound, a command she couldn't make out sounds like no reply at all.
+4. Under Settings > Devices & services, add the discovered **ESPHome** device, or the phone's address with port 6053, and choose her assistant for it.
 
 With two phones, `packages/glados_ears.yaml` keeps the second one muted and unmutes it after the first has been offline for 30 seconds. Check the entity ids in it, copy it to `packages`, and restart Home Assistant. Without it, both phones may answer you.
 
@@ -46,6 +47,16 @@ The lists are Home Assistant's own, one per category. Chat and Discord use the s
 5. Under Settings > Voice assistants > Expose, expose the scripts **Add a task**, **Read the tasks**, **Finish a task** and **Delete a task**, and **stop exposing the to-do lists themselves**. With the lists exposed, she also gets Home Assistant's own to-do tools. In a test those left finished tasks open while she claimed they were done.
 
 `prompt.md` tells her how to use the scripts. Leave its four to-do lines out if you don't set this up.
+
+## Reminders and calendar
+
+Needs `todo/`, see Reminders and Google Calendar in its README.
+
+1. Copy `packages/glados_reminders.yaml` and `packages/glados_calendar.yaml` to the `packages` folder (steps 1 and 2 under Music). They use the same `glados_todo_auth` as the to-do list. Check the phones' entity ids at the end of the first one.
+2. Check the configuration, and restart Home Assistant.
+3. Under Settings > Voice assistants > Expose, expose the scripts **Set a reminder**, **Read the reminders**, **Cancel a reminder**, **Read the calendar**, **Add a calendar event**, **Change a calendar event** and **Delete a calendar event**. Don't expose **GLaDOS says a reminder**.
+
+`prompt.md` has five lines about them. Leave them out if you don't set this up.
 
 ## Weather
 
@@ -180,8 +191,8 @@ Needs `music/` running.
    ```
 
 4. Check the configuration under Developer tools, and restart Home Assistant.
-5. Under Settings > Voice assistants > Expose, expose the scripts **Play music**, **Stop music**, **What is playing** and **Receiver volume**. She can't use them before that.
+5. Under Settings > Voice assistants > Expose, expose the scripts **Play music**, **Stop music**, **Skip the song**, **Clear the queue**, **What is playing** and **Receiver volume**. She can't use them before that.
 
-Short sentences such as "stop the music", "what's playing?", "set the volume to 30" and "turn off the AVR" are in `custom_sentences/` and skip the model, so they answer at once. They also replace Home Assistant's own commands for them, which know no limit for the volume and pause each of the receiver's players separately. This needs "Prefer handling commands locally" in the voice assistant's settings; without it, she uses the scripts herself.
+Short sentences such as "stop the music", "skip", "clear the queue", "what's playing?", "set the volume to 30" and "turn off the AVR" are in `custom_sentences/` and skip the model, so they answer at once. They also replace Home Assistant's own commands for them, which know no limit for the volume and pause each of the receiver's players separately. This needs "Prefer handling commands locally" in the voice assistant's settings; without it, she uses the scripts herself.
 
 The scripts return what happened, so automations can use them too.

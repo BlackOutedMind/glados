@@ -54,10 +54,12 @@ A Spotify login [lasts 180 days](https://developer.spotify.com/documentation/web
 
 ## API
 
-`POST /play {query, source, requester, device, volume}`, `POST /stop`, `POST /stopped` (someone stopped the music in a Discord call: for 8 seconds nothing starts here unless it is named), `POST /volume {level, change}` and `POST /playing` answer `{ok, action, title, message}`, plus `url` for `source: "discord"`. They need `Authorization: Bearer <MUSIC_TOKEN>`. `POST /rescan` reads the library again; that also happens every 6 hours.
+`POST /play {query, source, requester, device, volume}`, `POST /stop`, `POST /stopped` (someone stopped the music in a Discord call: for 8 seconds nothing starts here unless it is named), `POST /skip {direction}`, `POST /clear` (forgets what comes next), `POST /volume {level, change}` and `POST /playing` answer `{ok, action, title, message}`, plus `url` for `source: "discord"`. They need `Authorization: Bearer <MUSIC_TOKEN>`. `POST /rescan` reads the library again; that also happens every 6 hours.
 
 `POST /radio {query, avoid}` picks a random song from the library for a Discord call, of one artist or album if `query` names it. `avoid` lists the `id`s of the latest songs.
 
 Links to files can't be guessed and stop working 12 hours after they were last used.
 
 Other settings: `PUBLIC_URL` (`http://192.168.1.140:8780`), `LIBRARY_READ_TAGS`, `LIBRARY_RESCAN_HOURS`, `TEMP_MAX_DAYS`, `MUSIC_MAX_MINUTES` (15), `DOWNLOAD_SEARCH_SUFFIX`, `FILE_LINK_HOURS`, `PHONE_DEVICE_NAMES`, `PHONE_DEVICE_TYPES`, `PHONE_RESUME`, `AVR_WAKE_SECONDS` (25), `VOLUME_MAX` (60), `VOLUME_JUMP` (20), `VOLUME_STEP` (5), `MUSIC_UID` and `MUSIC_GID` (1000).
+
+**Clearing the queue on Spotify:** its API can't do that. So the service starts the current song again from where it is, which drops the album or playlist around it, and skips songs that were queued by hand one by one. The receiver is muted for those few seconds.

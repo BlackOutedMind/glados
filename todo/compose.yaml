@@ -6,6 +6,8 @@ services:
     restart: unless-stopped
     ports:
       - "${TODO_PORT:-8771}:8771"
+    volumes:
+      - data:/data      # the reminders
     environment:
       TODO_TOKEN: ${TODO_TOKEN:?Set TODO_TOKEN in todo/.env}
       HA_URL: ${HA_URL:-http://192.168.1.110:8123}
@@ -23,3 +25,10 @@ services:
       JELLYSEERR_URL: ${JELLYSEERR_URL:-}      # for requesting movies and shows, see README.md
       JELLYSEERR_KEY: ${JELLYSEERR_KEY:-}
       JELLYSEERR_USER: ${JELLYSEERR_USER:-}
+      BOT_URL: ${BOT_URL-http://192.168.1.110:8772}      # sends reminders on Discord; empty: only out loud at home
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}      # the calendar, from google_login.py, see README.md
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REFRESH_TOKEN: ${GOOGLE_REFRESH_TOKEN:-}
+
+volumes:
+  data:

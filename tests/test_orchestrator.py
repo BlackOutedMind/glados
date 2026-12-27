@@ -28,7 +28,8 @@ try:
     from wyoming.client import AsyncTcpClient
     from wyoming.error import Error
     from wyoming.server import AsyncEventHandler, AsyncServer
-    from wyoming.tts import Synthesize
+    from wyoming.info import Describe, Info
+    from wyoming.tts import Synthesize, SynthesizeChunk, SynthesizeStart, SynthesizeStop, SynthesizeStopped
     import av  # noqa: F401  (speech.py needs it)
 except ImportError:
     raise unittest.SkipTest("orchestrator/requirements.txt is not installed")
@@ -54,9 +55,9 @@ node = load("node_server", ROOT / "node" / "server.py")
 class FakeVoice:
     """A stand-in voice node that says 0.1s of silence and hears how many bytes it got, and in which language."""
 
-    def __init__(self, busy=False, delay=0):
-        self.busy, self.delay = busy, delay
-        self.asked = 0
+    def __init__(self, busy=False, delay=0, frozen=False, dies_at=None):
+        self.busy, self.delay, self.frozen, self.dies_at = busy, delay, frozen, dies_at
+        self.asked, self.texts = 0, []
         self.style = None
 
     async def start(self, case):
@@ -66,6 +67,11 @@ class FakeVoice:
             heard, language = 0, None
 
             async def handle_event(self, event):
+                if voice.frozen:
+                    return True
+                if Describe.is_type(event.type):
+                    await self.write_event(Info().event())
+                    return True
                 if voice.busy:
                     await self.write_event(Error(text="This machine is busy: gaming", code="busy").event())
                     return False
@@ -73,6 +79,10 @@ class FakeVoice:
                     asked = Synthesize.from_event(event).voice
                     voice.style = asked and asked.name
                     voice.asked += 1
+                    voice.texts.append(Synthesize.from_event(event).text)
+                    if voice.asked == voice.dies_at:
+                        await self.write_event(AudioStart(rate=44100, width=2, channels=1).event())
+                        return False
                     await asyncio.sleep(voice.delay)
                     await self.write_event(AudioStart(rate=44100, width=2, channels=1).event())
                     await self.write_event(AudioChunk(rate=44100, width=2, channels=1, audio=b"\0\0" * 4410).event())
@@ -111,18 +121,36 @@ class Speech(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await client.get("/ui/tts?text=Hi&style=nonsense")).status, 200)
         self.assertIsNone(good.style)
 
-    async def test_a_slow_node_is_passed_over_and_then_avoided(self):
-        slow, quick = FakeVoice(delay=0.6), FakeVoice()
+    def setUp(self):
+        speech.too_slow.clear()
+
+    async def test_a_slow_node_gets_help_and_is_then_avoided(self):
+        slow, quick = FakeVoice(delay=5), FakeVoice()
         client = await self.client(await slow.start(self), await quick.start(self))
-        with unittest.mock.patch.object(speech, "FIRST_SOUND_SECONDS", 0.2):
+        with unittest.mock.patch.object(speech, "PATIENCE_SECONDS", 0.2):
             for _ in range(2):
-                self.assertEqual((await client.post("/v1/audio/speech", json={"input": "Hello."})).status, 200)
+                self.assertEqual((await asyncio.wait_for(client.post("/v1/audio/speech", json={"input": "Hello."}), 2)).status, 200)
         self.assertEqual((slow.asked, quick.asked), (1, 2))
+
+    async def test_the_slow_node_may_still_win(self):
+        first, second = FakeVoice(delay=0.8), FakeVoice(delay=5)
+        client = await self.client(await first.start(self), await second.start(self))
+        with unittest.mock.patch.object(speech, "PATIENCE_SECONDS", 0.2), unittest.mock.patch.object(speech, "PATIENCE_PER_LETTER", 0):
+            self.assertEqual((await asyncio.wait_for(client.post("/v1/audio/speech", json={"input": "Hello."}), 2)).status, 200)
+        self.assertEqual((first.asked, second.asked), (1, 1))
 
     async def test_the_last_node_may_take_its_time(self):
         client = await self.client(await FakeVoice(delay=0.6).start(self))
-        with unittest.mock.patch.object(speech, "FIRST_SOUND_SECONDS", 0.2):
+        with unittest.mock.patch.object(speech, "PATIENCE_SECONDS", 0.2):
             self.assertEqual((await client.post("/v1/audio/speech", json={"input": "Hello."})).status, 200)
+
+    async def test_a_node_that_dies_halfway_is_replaced(self):
+        dying, good = FakeVoice(dies_at=2), FakeVoice()
+        client = await self.client(await dying.start(self), await good.start(self))
+        response = await client.post("/v1/audio/speech", json={"input": "This is the first one. And this is the second."})
+        with wave.open(io.BytesIO(await response.read())) as w:
+            self.assertEqual(w.getnframes(), 2 * 4410)
+        self.assertEqual(good.texts, ["And this is the second."])
 
     async def test_offline_says_why(self):
         for client in (await self.client(await FakeVoice(busy=True).start(self)), await self.client()):
@@ -165,13 +193,66 @@ class Speech(unittest.IsolatedAsyncioTestCase):
             await client.write_event(event)
         return client
 
-    async def test_wyoming_speech_is_silent_when_offline(self):
-        client = await self.wyoming(speech.TtsServer, [], Synthesize(text="Hello.").event())
-        audio = b""
-        while not AudioStop.is_type((event := await client.read_event()).type):
+    async def test_wyoming_says_when_offline(self):
+        # Never silence instead: Home Assistant would keep it and play it for the same sentence from then on.
+        for events in ([Synthesize(text="Hello.").event()],
+                       [SynthesizeStart().event(), SynthesizeChunk(text="Hello.").event(), SynthesizeStop().event()]):
+            client = await self.wyoming(speech.TtsServer, [], *events)
+            self.assertEqual(Error.from_event(await client.read_event()).code, "voice-offline")
+
+    async def test_wyoming_speaks_while_she_is_still_thinking(self):
+        voice = FakeVoice()
+        client = await self.wyoming(speech.TtsServer, [await voice.start(self)], SynthesizeStart().event())
+        for part in ("Oh. It's", " 3.5 degrees outside", ". Wear a", " coat"):
+            await client.write_event(SynthesizeChunk(text=part).event())
+        self.assertTrue(AudioStart.is_type((await asyncio.wait_for(client.read_event(), 2)).type))
+        self.assertEqual(voice.texts, ["Oh. It's 3.5 degrees outside."])
+        await client.write_event(SynthesizeChunk(text=", will you?").event())
+        await client.write_event(Synthesize(text="Oh. It's 3.5 degrees outside. Wear a coat, will you?").event())
+        await client.write_event(SynthesizeStop().event())
+        kinds, frames = [], 0
+        while not SynthesizeStopped.is_type((event := await asyncio.wait_for(client.read_event(), 2)).type):
+            kinds.append(event.type)
             if AudioChunk.is_type(event.type):
-                audio += AudioChunk.from_event(event).audio
-        self.assertEqual(audio, b"\0\0" * 4410)
+                frames += len(AudioChunk.from_event(event).audio) // 2
+        self.assertEqual(voice.texts[1:], ["Wear a coat, will you?"])
+        self.assertEqual((kinds.count("audio-start"), kinds.count("audio-stop"), kinds[-1]), (0, 1, "audio-stop"))
+        self.assertAlmostEqual(frames, 2 * 4410 + 0.3 * 44100, delta=5)
+
+    async def test_the_newest_answer_goes_first(self):
+        voice = FakeVoice(delay=0.2)
+        addresses = [await voice.start(self)]
+        old = await self.wyoming(speech.TtsServer, addresses, Synthesize(text="The first old one. The second old one. The third old one.").event())
+        await asyncio.sleep(0.1)
+        new = await self.wyoming(speech.TtsServer, addresses, Synthesize(text="The first new one. The second new one.").event())
+        for client in (new, old):
+            while not AudioStop.is_type((await asyncio.wait_for(client.read_event(), 3)).type):
+                pass
+        self.assertEqual([t.split()[-2] for t in voice.texts], ["old", "new", "new", "old", "old"])
+        # One that hangs up doesn't block the others.
+        gone = await self.wyoming(speech.TtsServer, addresses, SynthesizeStart().event(), SynthesizeChunk(text="This never ends. ").event())
+        await asyncio.wait_for(gone.read_event(), 3)
+        old = await self.wyoming(speech.TtsServer, addresses, Synthesize(text="An old one again.").event())
+        await gone.disconnect()
+        while not AudioStop.is_type((await asyncio.wait_for(old.read_event(), 3)).type):
+            pass
+        self.assertEqual(speech.newest.answers, [])
+
+    def test_pieces(self):
+        text = "1. Buy the milk. Yes! Then:\n```\nprint(1). Now go on.\n\nx\n```\nDone with that. Bye"
+        whole = speech.Pieces()
+        expected = [*whole.add(text), *whole.rest()]
+        self.assertEqual(expected, ["1. Buy the milk.", "Yes! Then:\n```\nprint(1). Now go on.\n\nx\n```", "Done with that.", "Bye"])
+        # Only a long first sentence is cut at a comma.
+        long = "Oh, how thoughtful of you to ask, the forecast says that it rains all day tomorrow. Take an umbrella, a coat, a hat, and another umbrella for the first one."
+        whole = speech.Pieces()
+        self.assertEqual(whole.add(long)[:2], ["Oh, how thoughtful of you to ask,", "the forecast says that it rains all day tomorrow."])
+        self.assertEqual(whole.rest(), [long[long.index("Take"):]])
+        self.assertEqual(speech.Pieces().add("It is seventy degrees outside, as usual. Bye"), ["It is seventy degrees outside, as usual."])
+        bits, found = speech.Pieces(), []
+        for letter in text:
+            found += bits.add(letter)
+        self.assertEqual([*found, *bits.rest()], expected)
 
     async def test_wyoming_beeps_after_a_question(self):
         lengths = []
@@ -282,12 +363,19 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.ollama.requests, [])
 
     async def test_a_phone_that_only_speaks(self):
-        host, port = await FakeVoice().start(self)
+        voice = FakeVoice()
+        host, port = await voice.start(self)
         o = orchestrator.Orchestrator({"NODES": f"tesla=127.0.0.2,phone={host}", "LLM_NODES": "tesla",
                                        "VOICE_NODES": "phone,tesla", "NODE_HTTP_PORT": "1", "NODE_TTS_PORT": str(port),
                                        "NODE_STT_PORT": "1", "PERSONA_DIR": str(ROOT / "persona"),
                                        "HABITS_FILE": str(Path(self.folder.name) / "none.json")})
         o.http = self.o.http
+        await o.poll(o.nodes["phone"])
+        voice.frozen = True   # by Android. It still takes connections
+        for expected in (True, True, False, False):
+            await o.poll(o.nodes["phone"])
+            self.assertEqual(bool(o.tts_addresses()), expected)
+        voice.frozen = False
         await o.poll(o.nodes["phone"])
         self.assertEqual(o.tts_addresses(), [(host, port)])
         self.assertEqual(o.stt_addresses(), [])
@@ -402,6 +490,25 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         self.busy_file.write_text("gaming")
         await self.until(lambda: not self.o.nodes["tesla"].free)
         self.assertFalse(await self.o.preload_now(now))
+
+    async def test_says_whether_she_is_loaded(self):
+        async def loaded():
+            return (await (await self.client.get("/orchestrator/status")).json())["llm_loaded"]
+
+        tesla = self.o.nodes["tesla"]
+        await self.until(lambda: tesla.ready)
+        self.assertTrue(await loaded())
+        for others in ([], ["k2-horizon:7b"]):
+            self.ollama.loaded = list(others)
+            await self.until(lambda: tesla.loaded == others)
+            self.assertFalse(await loaded())
+        await asyncio.sleep(0.3)
+        self.assertEqual(self.ollama.loaded, ["k2-horizon:7b"])      # asking loads nothing
+        self.ollama.loaded = ["gemma4:e4b-it-qat"]
+        await self.until(lambda: tesla.ready)
+        self.busy_file.write_text("gaming")
+        await self.until(lambda: not tesla.free)
+        self.assertFalse(await loaded())
 
     async def test_which_requests_count_as_use(self):
         hello = [{"role": "user", "content": "Hi"}]
@@ -576,6 +683,33 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
             for calls in (whole["tool_calls"], [c for p in pieces for c in p["message"].get("tool_calls", [])]):
                 self.assertEqual([(c["function"]["name"], c["function"]["arguments"]) for c in calls], [right])
 
+    async def test_reminder_that_was_only_promised(self):
+        remind, add = "script__glados_set_reminder", "script__glados_add_calendar_event"
+        tools = [{"function": {"name": remind, "parameters": {"properties": {"about": {"type": "string"}, "when": {"type": "string"}}}}},
+                 {"function": {"name": add, "parameters": {"properties": {"title": {"type": "string"}, "when": {"type": "string"}}}}}]
+
+        async def calls(asked, text="I have scheduled that for you.", ask=None):
+            offer = toolcalls.Offer({"tools": tools, "messages": [{"role": "user", "content": asked}]}, ask)
+            pieces = await self.stream(text, offer)
+            return [(c["function"]["name"], c["function"]["arguments"]) for p in pieces for c in p["message"].get("tool_calls", [])]
+
+        for asked, about in {"Remind me in two minutes to check the oven": "Remind me in two minutes to check the oven",
+                             "Hey GLaDOS, please remind me to call mom at 5.": "remind me to call mom at 5.",
+                             "Ana: me lembra de pagar a conta amanhã\n(Answer in Brazilian Portuguese.)": "me lembra de pagar a conta amanhã",
+                             "Remind me why humans need sleep": None, "Remind me what's on my list": None, "That reminds me of a joke": None}.items():
+            with self.subTest(asked):
+                self.assertEqual(await calls(asked), [(remind, {"about": about})] if about else [])
+        self.assertEqual(await calls("Remind me at 5 to eat", f'{remind}{{about: "eat", when: "at 5"}}'), [(remind, {"about": "eat", "when": "at 5"})])
+
+        async def ask(name):
+            return {"title": "Dentist", "when": "Tuesday at 3"}
+
+        self.assertEqual(await calls("Put the dentist on my calendar for Tuesday at 3", ask=ask), [(add, {"title": "Dentist", "when": "Tuesday at 3"})])
+        self.assertEqual(await calls("Put the dentist on my calendar for Tuesday at 3"), [])   # nothing to go by
+        self.assertEqual(await calls("What's on my calendar?", ask=ask), [])
+        done = [{"role": "user", "content": "Remind me at 5 to eat"}, toolcalls.as_message([(remind, {"about": "eat"})]), {"role": "tool", "content": "Set."}]
+        self.assertIsNone(toolcalls.Offer({"tools": tools, "messages": done}).wish)
+
     async def test_song_that_sounds_like_a_remark(self):
         play = "script__glados_play_music"
         tools = [{"function": {"name": play, "parameters": {"properties": {"query": {"type": "string"}}}}}]
@@ -591,7 +725,7 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual("".join(p["message"]["content"] for p in pieces), "")
         # After the call she may talk.
         done = [{"role": "user", "content": "Creep on Spotify"}, toolcalls.as_message([(play, {"query": "Creep"})]), {"role": "tool", "content": "Playing."}]
-        self.assertIsNone(toolcalls.Offer({"tools": tools, "messages": done}).song)
+        self.assertIsNone(toolcalls.Offer({"tools": tools, "messages": done}).wish)
 
     async def test_playing_is_not_requesting(self):
         watch, request = "script__glados_watch_show", "script__glados_request_media"

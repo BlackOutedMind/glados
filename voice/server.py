@@ -132,15 +132,24 @@ class Stt(Engine):
     def infer(self, pcm, language=None):
         language = (language or self.language).split("-")[0].lower()  # pt-BR is pt
         audio = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
-        segments, _ = self.model.transcribe(
-            audio,
-            language=None if language == "auto" else language,
-            beam_size=1,
-            vad_filter=True,  # without it Whisper invents words for silence
-            condition_on_previous_text=False,
-            initial_prompt=self.prompt if language == "en" or self.model_name.endswith(".en") else None,
-        )
-        return " ".join(s.text.strip() for s in segments).strip()
+        prompt = self.prompt if language == "en" or self.model_name.endswith(".en") else None
+        while True:
+            segments, info = self.model.transcribe(
+                audio,
+                language=None if language == "auto" else language,
+                beam_size=1,
+                vad_filter=True,  # without it Whisper invents words for silence
+                condition_on_previous_text=False,
+                initial_prompt=prompt,
+            )
+            text = " ".join(s.text.strip() for s in segments).strip()
+            if text or info.duration_after_vad < 0.5:
+                return text
+            # There was speech, but no words came out. It happened once at home, and nothing showed why.
+            log.warning("No words in %.1f s of speech, %s the prompt", info.duration_after_vad, "with" if prompt else "without")
+            if not prompt:
+                return ""
+            prompt = None
 
 
 class Node:
