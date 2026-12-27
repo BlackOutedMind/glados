@@ -218,6 +218,14 @@ class Node:
                 log.info("Parakeet heard %s, using Whisper", "another alphabet" if text else "nothing")
         return self.stt.run(pcm, language)
 
+    async def prepare_parakeet(self):
+        if not self.parakeet:
+            return
+        await asyncio.to_thread(self.parakeet.fetch)
+        if self.parakeet.folder and env("PRELOAD", "1") == "1" and not self.busy():
+            await asyncio.to_thread(self.hear, bytes(STT_RATE * 2), None, PARAKEET)
+            log.info("Parakeet ready")
+
     async def watch(self):
         """Free memory while the machine is busy or she hasn't been used."""
         while True:
@@ -349,12 +357,8 @@ async def main():
         await asyncio.to_thread(node.tts.run, "Hello.")
         await asyncio.to_thread(node.stt.run, bytes(STT_RATE * 2))
         log.info("Ready")
-    if node.parakeet:
-        await asyncio.to_thread(node.parakeet.fetch)
-        if node.parakeet.folder and env("PRELOAD", "1") == "1" and not node.busy():
-            await asyncio.to_thread(node.hear, bytes(STT_RATE * 2), None, PARAKEET)
-            log.info("Parakeet ready")
-    await node.watch()
+    # Together, as the first download takes a while and the machine can become busy meanwhile.
+    await asyncio.gather(node.watch(), node.prepare_parakeet())
 
 
 if __name__ == "__main__":

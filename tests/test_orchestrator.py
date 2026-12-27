@@ -810,7 +810,9 @@ class WrittenCalls(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(toolcalls.still_asked([*asked, user("Hey GLaDOS?")]), "Really, yes or no?")
         self.assertEqual(toolcalls.still_asked([*asked, user("GLaDOS."), {"role": "assistant", "content": "Really, yes or no?"},
                                                 user("Hey, Gladys")]), "Really, yes or no?")
-        for messages in ([*asked, user("Hey GLaDOS, yes")], [*asked, user("No"), user("Hey GLaDOS")], [user("Hey GLaDOS")], asked, []):
+        for name in ("Hey Gladas.", "Blados?", "Lados.", "Hey, Flat Os.", "Hey GLaDOS"):   # as Parakeet writes it
+            self.assertEqual(toolcalls.still_asked([*asked, user(name)]), "Really, yes or no?", name)
+        for messages in ([*asked, user("Glad.")], [*asked, user("Hey GLaDOS, yes")], [*asked, user("No"), user("Hey GLaDOS")], [user("Hey GLaDOS")], asked, []):
             self.assertIsNone(toolcalls.still_asked(messages))
 
     async def test_asks_again_for_missing_arguments(self):

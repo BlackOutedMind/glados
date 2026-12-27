@@ -37,7 +37,8 @@ ABOUT_LIGHTS = re.compile(r"\b(?:lights?|lamps?|dark|dim|bright\w*|warm\w*|cool\
 # "Good night", and leaving the house, are about all of it too.
 WHOLE_HOUSE = re.compile(r"\b(?:all|every\w*|whole|entire|house|home|(?:good ?)?night|bed|sleep\w*|leav\w+|going out|bye|goodbye)\b", re.I)
 QUESTION = re.compile(r"must be this question[^:]{0,40}: ([^?\n]{1,300}\?)")
-ONLY_HER_NAME = re.compile(r"\W*(?:(?:hey|hi|hello|okay|ok|yo)\W+)?(?:glados|gladys|gelados|glad os)\W*", re.I)
+# With the spellings that Whisper and Parakeet were seen to make of it.
+ONLY_HER_NAME = re.compile(r"\W*(?:(?:hey?|hi|hello|okay|ok|yo|oi)\W+)?(?:[bcgpv]?lad[aouy]ss?|g[eu]lados|(?:glad|flat) d?oss?)\W*", re.I)
 NOT_DONE = "I named a tool and did not use it, so nothing has changed. Ask me again."
 
 
