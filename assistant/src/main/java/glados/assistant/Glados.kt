@@ -26,14 +26,18 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -297,8 +301,14 @@ class Glados(private val app: Context) {
                 val done = tools.run(choice.tool, choice.arguments)
                 journal.add("Did: ${done.told}")
                 later = done.later
-                say(told(brain, words, done))
-                withContext(thinking) { brain.settle(done.told) }
+                val written = CompletableDeferred<Unit>()
+                coroutineScope {
+                    launch {
+                        written.await()
+                        withContext(thinking) { brain.settle(done.told) }
+                    }
+                    say(told(brain, words, done).onCompletion { written.complete(Unit) })
+                }
                 return !done.worked && done.told.endsWith("?")
             }
         }
@@ -316,7 +326,7 @@ class Glados(private val app: Context) {
         speaker.say(text.onEach { piece ->
             said += piece
             status.update { it.copy(doing = Doing.SPEAKING, reply = said.trim()) }
-        })
+        }.buffer(Channel.UNLIMITED))   // she writes on, even while her voice is still loading
         journal.add("Said: $said")
     }
 

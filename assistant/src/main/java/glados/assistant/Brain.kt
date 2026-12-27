@@ -57,6 +57,7 @@ class Brain(model: String, cache: String, graphics: Boolean, private val read: (
     }
 
     fun choose(words: String, now: LocalDateTime): Choice {
+        if (called != null) forget(choosing = true)   // cut off before it knew what came of it
         val chooser = choosing ?: this.chooser.clone().also { choosing = it }
         val answer = chooser.sendMessage("[${now.format(NOW)}] $words")
         answer.toolCalls.firstOrNull()?.let {
@@ -71,7 +72,7 @@ class Brain(model: String, cache: String, graphics: Boolean, private val read: (
         }
     }
 
-    /** Tells the part that chooses what came of it, so that it understands what is said next. After the reply, as it takes a moment. */
+    /** Tells the part that chooses what came of it, so that it understands what is said next. Best while she is talking, as it takes a moment. */
     fun settle(told: String) {
         val tool = called ?: return
         called = null
@@ -87,7 +88,13 @@ class Brain(model: String, cache: String, graphics: Boolean, private val read: (
     fun chat(words: String, now: LocalDateTime): Flow<String> = flow {
         if ((chatting?.getTokenCount() ?: 0) > TOKENS - ROOM) forget(chatting = true)
         val chatter = chatting ?: conversation("${read("persona.md")}Today is ${now.format(TODAY)}.\n", emptyList(), LIVELY).also { chatting = it }
-        chatter.sendMessageStream(words).map { it.words() }.collect { emit(it) }
+        var complete = false
+        try {
+            chatter.sendMessageStream(words).map { it.words() }.collect { emit(it) }
+            complete = true
+        } finally {
+            if (!complete) forget(chatting = true)   // half an answer would confuse her
+        }
     }
 
     /** Starts afresh, as after a while nobody means the last thing they said any more. */

@@ -1,6 +1,7 @@
 package glados.assistant
 
 import glados.assistant.Brain.Choice
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -63,6 +64,13 @@ class BrainTest {
             val again = brain.chat("What is my name?", now).toList().joinToString("")
             println(again)
             assertTrue(again, "Chell" in again)
+
+            // Cut off in the middle, and asked something else
+            assertEquals(3, brain.chat("Tell me a long story", now).take(3).toList().size)
+            assertEquals(2, brain.remark("Wake me up at 6:45", told).take(2).toList().size)
+            assertEquals("set_timer", brain.does("Set a timer for 5 minutes").first)
+            assertEquals("control_music", brain.does("Skip this song").first)   // without having settled the timer
+            assertTrue(brain.chat("Good evening", now).toList().joinToString("").length > 5)
         }
     }
 

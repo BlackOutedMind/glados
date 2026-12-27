@@ -19,6 +19,8 @@ android {
         val brain = (findProperty("brain") as String?)
             ?: "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/c6a1202a829ddd234650c1adaebfa7215c935c8b/gemma-4-E2B-it.litertlm"
         buildConfigField("String", "BRAIN_URL", "\"$brain\"")
+        // Only for trying the download from a server without encryption.
+        manifestPlaceholders["cleartext"] = brain.startsWith("http:")
     }
 
     signingConfigs {
