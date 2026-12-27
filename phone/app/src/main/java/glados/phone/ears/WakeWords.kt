@@ -22,6 +22,10 @@ class WakeWords(private val words: List<Word>) : AutoCloseable {
         private val recent = ArrayDeque<Float>()
         private var heard = false   // and the model hasn't let go of it yet, which can take longer than a second
 
+        /** How sure the model is right now, 0 to 1. */
+        var score = 0f
+            private set
+
         /** True once, when the phrase was just said. */
         fun hear(features: FloatArray, sensitivity: Float?): Boolean {
             for (value in features) buffer.put(Math.round(value / scale.scale + scale.zeroPoint).coerceIn(-128, 127).toByte())
@@ -34,6 +38,7 @@ class WakeWords(private val words: List<Word>) : AutoCloseable {
             if (recent.size > window) recent.removeFirst()
             if (recent.size < window) return false
             val average = recent.average().toFloat()
+            score = average
             if (average < cutoff / 2) heard = false
             if (heard || average <= (sensitivity ?: cutoff)) return false
             heard = true
@@ -51,6 +56,25 @@ class WakeWords(private val words: List<Word>) : AutoCloseable {
     /** The names of the phrases heard in this piece of sound. [cutoff] replaces the one of the first word. */
     fun hear(sound: ShortArray, count: Int, cutoff: Float?): List<String> {
         val heard = mutableListOf<String>()
+        listen(sound, count) { features ->
+            for ((i, word) in words.withIndex()) if (word.hear(features, cutoff.takeIf { i == 0 })) heard += word.name
+        }
+        return heard
+    }
+
+    /** The names of the phrases that this sound resembles at all. */
+    fun resembled(sound: ShortArray, count: Int, score: Float): Set<String> {
+        val found = mutableSetOf<String>()
+        listen(sound, count) { features ->
+            for (word in words) {
+                word.hear(features, null)
+                if (word.score > score) found += word.name
+            }
+        }
+        return found
+    }
+
+    private inline fun listen(sound: ShortArray, count: Int, act: (FloatArray) -> Unit) {
         var at = 0
         while (at < count) {
             val n = minOf(STEP - held, count - at)
@@ -59,10 +83,8 @@ class WakeWords(private val words: List<Word>) : AutoCloseable {
             at += n
             if (held < STEP) break
             held = 0
-            if (!Native.features(features, left, 0, values)) continue
-            for ((i, word) in words.withIndex()) if (word.hear(values, cutoff.takeIf { i == 0 })) heard += word.name
+            if (Native.features(features, left, 0, values)) act(values)
         }
-        return heard
     }
 
     override fun close() {

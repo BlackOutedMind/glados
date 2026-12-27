@@ -111,7 +111,8 @@ script:
     sequence:
       - variables:
           phone: >
-            {{ ['assist_satellite.oneplus_assist_satellite', 'assist_satellite.android_voice_assistant_assist_satellite']
+            {{ ['assist_satellite.glados_assist_satellite', 'assist_satellite.oneplus_assist_satellite',
+                'assist_satellite.android_voice_assistant_assist_satellite']
                | select('has_value') | first | default('') }}
           result:
             message: "{{ 'said' if phone else 'no phone is online' }}"

@@ -16,6 +16,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
+import glados.phone.ears.Echo
 import glados.phone.home.Cue
 import glados.phone.home.Mouth
 import glados.phone.voice.SpeechText
@@ -36,7 +37,12 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Everything she says and every sound she makes. */
-class Speaker(private val context: Context, private val voice: () -> Voice?, private val log: (String) -> Unit) : Mouth {
+class Speaker(
+    private val context: Context,
+    private val voice: () -> Voice?,
+    private val echo: Echo,
+    private val log: (String) -> Unit,
+) : Mouth {
     /** 0 to 1, as Home Assistant sets it, on top of the phone's own volume. */
     @Volatile var volume = 1f
     @Volatile var muted = false
@@ -83,7 +89,7 @@ class Speaker(private val context: Context, private val voice: () -> Voice?, pri
     }
 
     /** Raw sound to the speaker, waiting while there is more than it can take. */
-    private inner class Sound(rate: Int) {
+    private inner class Sound(private val rate: Int) {
         private val track = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
@@ -97,10 +103,12 @@ class Speaker(private val context: Context, private val voice: () -> Voice?, pri
 
         init {
             track.play()
+            echo.pause()
             levels = { runCatching { loudness.getOrNull(track.playbackHeadPosition / BLOCK) }.getOrNull() ?: 0f }
         }
 
         suspend fun write(sound: ShortArray) = withContext(Dispatchers.IO) {
+            echo.plays(sound, rate)
             for (from in sound.indices step BLOCK) loudness += loudness(sound, from, minOf(from + BLOCK, sound.size))
             var at = 0
             while (at < sound.size && isActive) {
@@ -115,6 +123,7 @@ class Speaker(private val context: Context, private val voice: () -> Voice?, pri
         /** Waits until all of it was heard. */
         suspend fun finish() {
             track.stop()   // plays what is left
+            echo.pause()
             var last = -1
             while (track.playbackHeadPosition < written && track.playbackHeadPosition != last) {
                 last = track.playbackHeadPosition
@@ -133,10 +142,18 @@ class Speaker(private val context: Context, private val voice: () -> Voice?, pri
     override suspend fun play(url: String) = withContext(Dispatchers.Main) {
         var heard = 0f
         val meter = TeeAudioProcessor(object : TeeAudioProcessor.AudioBufferSink {
-            override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {}
+            private var rate = 0
+            private var channels = 1
+            override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
+                rate = sampleRateHz
+                channels = channelCount
+            }
             override fun handleBuffer(buffer: ByteBuffer) {
                 val samples = buffer.order(ByteOrder.nativeOrder()).asShortBuffer()
-                if (samples.hasRemaining()) heard = ShortArray(samples.remaining()).also { samples.get(it) }.let { loudness(it, 0, it.size) }
+                if (!samples.hasRemaining()) return
+                val sound = ShortArray(samples.remaining()).also { samples.get(it) }
+                heard = loudness(sound, 0, sound.size)
+                echo.plays(if (channels == 1) sound else ShortArray(sound.size / channels) { sound[it * channels] }, rate)
             }
         })
         val renderers = object : DefaultRenderersFactory(context) {
@@ -158,6 +175,7 @@ class Speaker(private val context: Context, private val voice: () -> Voice?, pri
             }
         })
         levels = { if (player.isPlaying) heard else 0f }
+        echo.pause()
         try {
             player.setMediaItem(MediaItem.fromUri(url))
             player.playWhenReady = true
@@ -176,6 +194,7 @@ class Speaker(private val context: Context, private val voice: () -> Voice?, pri
         } finally {
             levels = { 0f }
             player.release()
+            echo.pause()
         }
     }
 

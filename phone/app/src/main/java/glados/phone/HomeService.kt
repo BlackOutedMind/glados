@@ -20,6 +20,7 @@ import android.os.SystemClock
 import android.system.Os
 import com.google.protobuf.MessageLite
 import glados.phone.ears.Ears
+import glados.phone.ears.Echo
 import glados.phone.ears.WakeWords
 import glados.phone.home.Doing
 import glados.phone.home.EspHomeServer
@@ -55,6 +56,8 @@ class HomeService : Service() {
     lateinit var speaker: Speaker
         private set
     private lateinit var ears: Ears
+    private lateinit var echo: Echo
+    private lateinit var surroundings: Surroundings
     private lateinit var home: EspHomeServer
     private lateinit var music: Music
     private lateinit var wake: PowerManager.WakeLock
@@ -100,19 +103,25 @@ class HomeService : Service() {
         @Suppress("DEPRECATION")
         wifi = getSystemService(WifiManager::class.java).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "glados:home").apply { acquire() }
 
-        speaker = Speaker(this, { voice }, journal::add).apply { volume = settings.volume; muted = settings.silent }
+        val words = { WakeWords(listOf(WakeWords.load(assets, "hey_glados.json"), WakeWords.load(assets, "wake/stop.json"))) }
+        echo = Echo(words).also { thread(name = "echo loader") { it.prepare() } }
+        speaker = Speaker(this, { voice }, echo, journal::add).apply { volume = settings.volume; muted = settings.silent }
         music = Music(this) { playing = it; home.sendStates() }
         satellite = Satellite(scope, speaker, { home.send(it) }, journal::add, SystemClock::elapsedRealtime)
         home = EspHomeServer(PORT, Things(), { yes -> scope.launch { satellite.connected(yes) } }, ::receive, { trouble("port", it) }, journal::add)
         home.start()
         register()
+        surroundings = Surroundings(this, ::trouble, journal::add)
 
         ears = Ears(
-            load = { WakeWords(listOf(WakeWords.load(assets, "hey_glados.json"), WakeWords.load(assets, "wake/stop.json"))) },
+            load = words,
             cutoff = { settings.cutoff },
             onSound = { sound -> scope.launch { satellite.hear(sound) } },
             onLevel = { around = it },
-            onWord = { word -> scope.launch { if (word == "Stop") satellite.hush() else satellite.wake(word) } },
+            onWord = { word ->
+                if (echo.covers(word)) journal.add("Heard herself say something like \"$word\"")
+                else scope.launch { if (word == "Stop") satellite.stopWord() else satellite.wake(word) }
+            },
             onProblem = { trouble("ears", it) },
             log = journal::add,
         ).apply { muted = settings.deaf }
@@ -287,6 +296,8 @@ class HomeService : Service() {
             running.value = null
             journal.add("Stopped")
             ears.close()
+            echo.close()
+            surroundings.close()
             home.close()
             voiceServer?.close()
             music.close()

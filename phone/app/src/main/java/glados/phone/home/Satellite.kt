@@ -83,13 +83,18 @@ class Satellite(
         if (alarm != null) return hush()
         if (turn?.listening == true) return
         if (!connected) return fail("I can't reach Home Assistant.", "offline")
-        log("Woken" + if (phrase.isEmpty()) " by touch" else "")
+        log("Woken" + (if (phrase.isEmpty()) " by touch" else "") + if (busy) " while ${status.value.doing.name.lowercase()}" else "")
         stopAll()
         begin(phrase)
         scope.launch { mouth.cue(Cue.LISTEN) }
     }
 
-    /** "Stop", or a tap while she talks. */
+    /** The word "Stop". Unlike a tap it only counts while there is something to hear, as other words sound like it. */
+    fun stopWord() {
+        if (status.value.doing == Doing.SPEAKING || status.value.doing == Doing.RINGING) hush()
+    }
+
+    /** A tap while she talks or thinks. */
     fun hush() {
         if (turn?.listening == true || !busy) return
         log("Told to stop")

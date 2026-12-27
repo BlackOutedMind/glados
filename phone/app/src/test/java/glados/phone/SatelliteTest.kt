@@ -252,4 +252,14 @@ class SatelliteTest {
         assertEquals(Doing.IDLE, doing)
         assertTrue(starts.isEmpty())
     }
+
+    @Test
+    fun `the word stop only counts while she can be heard`() = bench {
+        ask()
+        satellite.stopWord()
+        assertEquals(Doing.THINKING, doing)
+        answer("Hello.")
+        satellite.stopWord()
+        assertEquals(Doing.IDLE, doing)
+    }
 }

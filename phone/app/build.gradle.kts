@@ -13,8 +13,8 @@ android {
         applicationId = "glados.phone"
         minSdk = 28
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Phones are arm64. For an emulator: -Pabi=x86_64
         ndk { abiFilters += (findProperty("abi") as String?) ?: "arm64-v8a" }
