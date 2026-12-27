@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory app:iconSpaceReserved="false" app:title="Hearing">
+        <ListPreference app:defaultValue="normal" app:entries="@array/sensitivity" app:entryValues="@array/sensitivity_values"
+            app:iconSpaceReserved="false" app:key="sensitivity" app:title="“Hey GLaDOS”" app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
+    <PreferenceCategory app:iconSpaceReserved="false" app:title="Voice">
+        <SwitchPreferenceCompat app:defaultValue="true" app:iconSpaceReserved="false" app:key="own_voice"
+            app:summary="Makes her voice here, for the whole home. Takes about 1.2 GB of memory. Needs a restart below." app:title="Voice on this phone" />
+        <Preference app:iconSpaceReserved="false" app:key="test" app:title="Say something" />
+    </PreferenceCategory>
+    <PreferenceCategory app:iconSpaceReserved="false" app:title="Staying awake">
+        <SwitchPreferenceCompat app:defaultValue="true" app:iconSpaceReserved="false" app:key="screen_on"
+            app:summary="While she is on the screen, the phone doesn't close her." app:title="Keep the screen on" />
+        <Preference app:iconSpaceReserved="false" app:key="overlay" app:title="Start with the phone" />
+        <Preference app:iconSpaceReserved="false" app:key="battery" app:summary="Under Battery usage, allow background activity and auto launch."
+            app:title="Phone's settings for GLaDOS" />
+    </PreferenceCategory>
+    <PreferenceCategory app:iconSpaceReserved="false" app:title="Home Assistant">
+        <EditTextPreference app:defaultValue="GLaDOS" app:iconSpaceReserved="false" app:key="name" app:title="Name" app:useSimpleSummaryProvider="true" />
+        <EditTextPreference app:dialogMessage="To take over from Ava, enter the MAC address that Home Assistant shows on Ava's device page."
+            app:iconSpaceReserved="false" app:key="identity" app:title="MAC address" app:useSimpleSummaryProvider="true" />
+        <Preference app:iconSpaceReserved="false" app:key="restart" app:summary="After changing the name, the MAC address or the voice." app:title="Restart her" />
+    </PreferenceCategory>
+    <PreferenceCategory app:iconSpaceReserved="false" app:title="If something goes wrong">
+        <Preference app:iconSpaceReserved="false" app:key="log" app:summary="What she heard, how long each step took, and what failed. It holds your words, so mind who gets it."
+            app:title="Share the log" />
+    </PreferenceCategory>
+</PreferenceScreen>

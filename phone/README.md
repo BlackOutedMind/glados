@@ -1,5 +1,7 @@
 # GLaDOS's voice on a phone
 
+**New:** [`app/`](app/README.md) is an Android app that does this and listens for "Hey GLaDOS" too, instead of Termux and Ava. What follows is for Termux.
+
 The same voice as `voice/`, for a spare Android phone that stays plugged in. It runs in [Termux](https://f-droid.org/packages/com.termux/), without root, and uses about 1.2 GB of memory. English only, and only speech: hearing stays on the GPU machines.
 
 Measured with the screen on, in seconds of work per second of speech. Under 1 keeps up with her talking:
