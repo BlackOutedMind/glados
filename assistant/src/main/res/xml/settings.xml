@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory app:iconSpaceReserved="false" app:title="Calling her">
+        <Preference app:iconSpaceReserved="false" app:key="assistant" app:title="The phone's assistant" />
+    </PreferenceCategory>
+    <PreferenceCategory app:iconSpaceReserved="false" app:title="About you">
+        <EditTextPreference app:dialogMessage="For “Take me home”. It stays on this phone, until the maps app gets it."
+            app:iconSpaceReserved="false" app:key="home" app:title="Home address" app:useSimpleSummaryProvider="true" />
+        <EditTextPreference app:iconSpaceReserved="false" app:key="work" app:title="Work address" app:useSimpleSummaryProvider="true" />
+        <ListPreference app:iconSpaceReserved="false" app:key="calendar" app:title="Calendar for new events" />
+        <ListPreference app:defaultValue="auto" app:entries="@array/degrees" app:entryValues="@array/degrees_values" app:iconSpaceReserved="false"
+            app:key="degrees" app:title="Temperatures" app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
+    <PreferenceCategory app:iconSpaceReserved="false" app:title="If something goes wrong">
+        <SwitchPreferenceCompat app:defaultValue="true" app:iconSpaceReserved="false" app:key="graphics"
+            app:summary="Faster. She turns it off by herself if it fails. Counts from her next start." app:title="Think on the graphics chip" />
+        <Preference app:iconSpaceReserved="false" app:key="log" app:summary="What she heard and did, how long it took, and what failed. It holds your words, so mind who gets it."
+            app:title="Share the log" />
+    </PreferenceCategory>
+</PreferenceScreen>

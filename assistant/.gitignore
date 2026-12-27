@@ -1,0 +1,7 @@
+.gradle/
+.cxx/
+.kotlin/
+build/
+local.properties
+src/voice/
+__pycache__/

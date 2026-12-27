@@ -1,0 +1,58 @@
+[
+  {"name": "tell_time", "description": "The current time, day and date."},
+  {"name": "play_music", "description": "Play a song, artist, album, playlist or genre, from Spotify or the files on this phone, or just any music. Not for pausing or skipping.",
+   "parameters": {"type": "object", "properties": {
+     "query": {"type": "string", "description": "What to play, in the user's words, without 'on Spotify'. Empty for any music."},
+     "source": {"type": "string", "enum": ["any", "phone", "spotify"], "description": "spotify or phone only if the user named it, otherwise any."}},
+    "required": ["query"]}},
+  {"name": "control_music", "description": "Control the music that is already playing, or carry on with paused music.",
+   "parameters": {"type": "object", "properties": {
+     "action": {"type": "string", "enum": ["pause", "resume", "next", "previous", "louder", "quieter"]}},
+    "required": ["action"]}},
+  {"name": "get_weather", "description": "Weather forecast for one day, or the next days. Also for what to wear, or whether to take an umbrella.",
+   "parameters": {"type": "object", "properties": {
+     "day": {"type": "string", "description": "today, tomorrow, a weekday or a date. today if the user named none, and 'week' for the next seven days."},
+     "place": {"type": "string", "description": "Only if the user named a city. Leave out for here."}},
+    "required": ["day"]}},
+  {"name": "set_alarm", "description": "Set an alarm in the clock app, to wake up or be alerted at a clock time.",
+   "parameters": {"type": "object", "properties": {
+     "time": {"type": "string", "description": "24 hour HH:MM"},
+     "repeat": {"type": "array", "items": {"type": "string", "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]}, "description": "Only for an alarm that comes back every week on these days."},
+     "label": {"type": "string"}},
+    "required": ["time"]}},
+  {"name": "show_alarms", "description": "Open the list of alarms, to look at them, change them or turn them off."},
+  {"name": "set_timer", "description": "Start a countdown of some length, such as 10 minutes for pasta.",
+   "parameters": {"type": "object", "properties": {
+     "hours": {"type": "integer"}, "minutes": {"type": "integer"}, "seconds": {"type": "integer"},
+     "label": {"type": "string", "description": "What it is for, if the user said so."}}}},
+  {"name": "add_reminder", "description": "Remind the user to do something, at a time or after some minutes.",
+   "parameters": {"type": "object", "properties": {
+     "text": {"type": "string", "description": "What to do, such as 'call mom'."},
+     "day": {"type": "string", "description": "today, tomorrow, a weekday or a date."},
+     "time": {"type": "string", "description": "24 hour HH:MM"},
+     "in_minutes": {"type": "integer", "description": "Instead of day and time, for 'in 20 minutes' or 'in 2 hours'."},
+     "repeat": {"type": "string", "enum": ["never", "daily", "weekly"]}},
+    "required": ["text"]}},
+  {"name": "list_reminders", "description": "Read out all reminders. Not for deleting one."},
+  {"name": "delete_reminder", "description": "Delete a reminder that the user doesn't need any more.",
+   "parameters": {"type": "object", "properties": {"text": {"type": "string", "description": "Words from the reminder."}}, "required": ["text"]}},
+  {"name": "navigate", "description": "Start directions to a place in the maps app.",
+   "parameters": {"type": "object", "properties": {
+     "destination": {"type": "string", "description": "Address, place or kind of place, such as 'home' or 'nearest pharmacy'."},
+     "by": {"type": "string", "enum": ["car", "foot", "bike", "transit"], "description": "car unless the user said otherwise."}},
+    "required": ["destination"]}},
+  {"name": "read_calendar", "description": "What is in the user's calendar.",
+   "parameters": {"type": "object", "properties": {
+     "day": {"type": "string", "description": "The first day: today, tomorrow, a weekday or a date."},
+     "days": {"type": "integer", "description": "How many days, 7 for a week. 1 if left out."}},
+    "required": ["day"]}},
+  {"name": "add_event", "description": "Put an event, appointment, meeting or birthday in the calendar.",
+   "parameters": {"type": "object", "properties": {
+     "title": {"type": "string"},
+     "day": {"type": "string", "description": "today, tomorrow, a weekday or a date."},
+     "time": {"type": "string", "description": "24 hour HH:MM. Leave out for an all-day event."},
+     "minutes": {"type": "integer", "description": "How long it takes, 60 if left out."},
+     "place": {"type": "string"},
+     "yearly": {"type": "boolean", "description": "true for birthdays and anniversaries."}},
+    "required": ["title", "day"]}}
+]

@@ -1,0 +1,15 @@
+[
+  {"say": "Louder", "tool": "control_music", "arguments": {"action": "louder"}},
+  {"say": "Go on with the song", "tool": "control_music", "arguments": {"action": "resume"}},
+  {"say": "Hello there", "answer": "CHAT"},
+  {"say": "Which date is it?", "tool": "tell_time", "arguments": {}},
+  {"say": "Create a reminder", "answer": "What should I remind you of, and when?"},
+  {"say": "Do I have time on Monday?", "tool": "read_calendar", "arguments": {"day": "monday"}},
+  {"say": "Play something", "tool": "play_music", "arguments": {"query": ""}},
+  {"say": "Reserve 9 to 11 on Friday for painting", "tool": "add_event", "arguments": {"title": "painting", "day": "friday", "time": "09:00", "minutes": 120}},
+  {"say": "How old is the sun?", "answer": "CHAT"},
+  {"say": "Remove the reminder to buy milk", "tool": "delete_reminder", "arguments": {"text": "buy milk"}},
+  {"say": "Two and a half hours for the roast", "tool": "set_timer", "arguments": {"hours": 2, "minutes": 30, "label": "roast"}},
+  {"say": "Remind me each morning at 8 to feed the cat", "tool": "add_reminder", "arguments": {"text": "feed the cat", "time": "08:00", "repeat": "daily"}},
+  {"say": "Write an email to my boss", "answer": "CANNOT"}
+]
