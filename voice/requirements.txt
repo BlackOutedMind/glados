@@ -109,11 +109,14 @@ numpy==2.5.5
     #   ctranslate2
     #   g2p-en
     #   numba
+    #   onnx-asr
     #   onnxruntime
     #   pyopenjtalk-dict
     #   pyworld-prebuilt
     #   style-bert-vits2
     #   transformers
+onnx-asr==0.13.0
+    # via -r requirements.in
 onnxruntime==1.32.0
     # via faster-whisper
 packaging==26.4

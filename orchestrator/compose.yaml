@@ -19,6 +19,7 @@ services:
       NODES: ${NODES:-tesla=192.168.1.140,desktop=192.168.1.90}
       LLM_NODES: ${LLM_NODES:-}
       VOICE_NODES: ${VOICE_NODES:-desktop,tesla}
+      HOME_HEARING: ${HOME_HEARING:-parakeet} # for Home Assistant; whisper is slower, but knows her name
       LLM_MODEL: ${LLM_MODEL:-gemma4:e4b-it-qat}
       EXACT_MODELS: ${EXACT_MODELS:-k2-horizon:7b}
       LLM_NUM_CTX: ${LLM_NUM_CTX:-12288}

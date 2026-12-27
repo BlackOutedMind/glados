@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GLaDOS voice node: her speech (Style-Bert-VITS2) and speech-to-text (Whisper).
+"""GLaDOS voice node: her speech (Style-Bert-VITS2) and speech-to-text (Whisper and Parakeet).
 
 Speaks the Wyoming protocol: TTS on port 10201, STT on port 10301. Runs on a GPU
 host, on its CPU by default so the LLM keeps the VRAM. Settings are environment
@@ -12,10 +12,12 @@ import logging
 import os
 import threading
 import time
+import unicodedata
 from functools import partial
 from pathlib import Path
 
 import numpy as np
+import onnx_asr
 import torch  # before ctranslate2, so its CUDA libraries are already loaded
 from faster_whisper import WhisperModel
 from huggingface_hub import snapshot_download
@@ -40,6 +42,9 @@ VOICE_DIR = "Models/Style-Bert_VITS2/Portal_GLaDOS_v1"
 VOICE_FILE = "Portal_GLaDOS_v1_e782_s50000.safetensors"
 BERT_REPO = "microsoft/deberta-v3-large"
 BERT_REVISION = "64a8c8eab3e352a784c658aef62be1662607476f"
+PARAKEET = "parakeet"  # the name callers ask for it by
+PARAKEET_REPO = "istupakov/parakeet-tdt-0.6b-v3-onnx"
+PARAKEET_REVISION = "14bad591109f9512ad41f964d38c55b3c5d4a67e"
 
 STYLES = ["Neutral", "Standard", "Deep", "Light", "Standard_02"]
 
@@ -152,9 +157,42 @@ class Stt(Engine):
             prompt = None
 
 
+class Parakeet(Engine):
+    """Faster than Whisper and better at requests, but worse at her name. Always on the CPU."""
+
+    def __init__(self):
+        super().__init__("Parakeet")
+        self.folder = None  # set once it's downloaded; until then Whisper hears everything
+
+    def fetch(self):
+        files = ["config.json", "vocab.txt", "*.int8.onnx"]
+        try:
+            self.folder = snapshot_download(PARAKEET_REPO, revision=PARAKEET_REVISION, allow_patterns=files)
+        except Exception:
+            log.exception("No Parakeet until the next start, its download failed")
+
+    def load(self):
+        self.model = onnx_asr.load_model(
+            "nemo-parakeet-tdt-0.6b-v3", self.folder, quantization="int8", providers=["CPUExecutionProvider"]
+        )
+
+    def unload(self):
+        del self.model
+
+    def infer(self, pcm):
+        audio = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
+        return self.model.recognize(audio, sample_rate=STT_RATE).strip()
+
+
+def latin(text):
+    return all("LATIN" in unicodedata.name(c, "") for c in text if c.isalpha())
+
+
 class Node:
     def __init__(self):
         self.tts, self.stt = Tts(), Stt()
+        self.parakeet = Parakeet() if env("PARAKEET", "1") == "1" else None
+        self.engines = [e for e in (self.tts, self.stt, self.parakeet) if e]
         busy = env("BUSY_FILE", "")
         self.busy_file = Path(busy) if busy else None
         self.idle_seconds = float(env("IDLE_UNLOAD_SECONDS", "0"))
@@ -166,12 +204,26 @@ class Node:
         except FileNotFoundError:
             return None
 
+    def hear(self, pcm, language=None, model=None):
+        """Whisper, unless the caller asks for Parakeet. Whisper also steps in when Parakeet fails."""
+        if model == PARAKEET and self.parakeet and self.parakeet.folder:
+            try:
+                text = self.parakeet.run(pcm)
+            except Exception:
+                log.exception("Parakeet failed, using Whisper")
+            else:
+                # It can't be told the language, and now and then writes noisy Portuguese in Russian letters.
+                if text and latin(text):
+                    return text
+                log.info("Parakeet heard %s, using Whisper", "another alphabet" if text else "nothing")
+        return self.stt.run(pcm, language)
+
     async def watch(self):
         """Free memory while the machine is busy or she hasn't been used."""
         while True:
             await asyncio.sleep(3)
             reason = self.busy()
-            for engine in (self.tts, self.stt):
+            for engine in self.engines:
                 idle = self.idle_seconds and time.monotonic() - engine.last_used > self.idle_seconds
                 if engine.loaded and (reason or idle):
                     await asyncio.to_thread(engine.drop, reason or "idle")
@@ -235,8 +287,8 @@ class SttHandler(Handler):
         super().__init__(*args)
         self.reset()
 
-    def reset(self, language=None):
-        self.language = language
+    def reset(self, language=None, model=None):
+        self.language, self.model = language, model
         self.audio = bytearray()
         self.converter = AudioChunkConverter(rate=STT_RATE, width=2, channels=1)
 
@@ -244,12 +296,16 @@ class SttHandler(Handler):
         if Transcribe.is_type(event.type) or AudioStart.is_type(event.type):
             if await self.refuse_if_busy():
                 return False
-            # The language comes with Transcribe, the audio after it.
-            self.reset(Transcribe.from_event(event).language if Transcribe.is_type(event.type) else self.language)
+            # The language and the model come with Transcribe, the audio after it.
+            if Transcribe.is_type(event.type):
+                asked = Transcribe.from_event(event)
+                self.reset(asked.language, asked.name)
+            else:
+                self.reset(self.language, self.model)
         elif AudioChunk.is_type(event.type):
             self.audio += self.converter.convert(AudioChunk.from_event(event)).audio
         elif AudioStop.is_type(event.type):
-            text = await asyncio.to_thread(self.node.stt.run, bytes(self.audio), self.language) if self.audio else ""
+            text = await asyncio.to_thread(self.node.hear, bytes(self.audio), self.language, self.model) if self.audio else ""
             self.reset()
             await self.write_event(Transcript(text=text).event())
         return True
@@ -266,13 +322,18 @@ def tts_info():
     )])
 
 
-def stt_info(stt):
+def stt_info(stt, parakeet):
     credit = Attribution(name="SYSTRAN", url="https://github.com/SYSTRAN/faster-whisper")
     languages = ["en"] if stt.model_name.endswith(".en") else ["en", "pt"]  # the ones offered; others work too
     model = AsrModel(name=stt.model_name, description=f"Whisper {stt.model_name}", attribution=credit,
                      installed=True, version=None, languages=languages)
+    models = [model]
+    if parakeet:
+        credit = Attribution(name="NVIDIA", url="https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3")
+        models.append(AsrModel(name=PARAKEET, description="Parakeet TDT 0.6B v3", attribution=credit,
+                               installed=True, version=None, languages=["en", "pt"]))
     return Info(asr=[AsrProgram(
-        name="glados-stt", description="GLaDOS hearing", attribution=credit, installed=True, version=None, models=[model]
+        name="glados-stt", description="GLaDOS hearing", attribution=models[0].attribution, installed=True, version=None, models=models
     )])
 
 
@@ -282,12 +343,17 @@ async def main():
     tts = AsyncServer.from_uri(f"tcp://0.0.0.0:{env('TTS_PORT', '10201')}")
     stt = AsyncServer.from_uri(f"tcp://0.0.0.0:{env('STT_PORT', '10301')}")
     await tts.start(partial(TtsHandler, tts_info(), node))
-    await stt.start(partial(SttHandler, stt_info(node.stt), node))
+    await stt.start(partial(SttHandler, stt_info(node.stt, node.parakeet), node))
     log.info("Listening. TTS on %s, STT on %s (%s)", node.tts.device, node.stt.device, node.stt.model_name)
     if env("PRELOAD", "1") == "1" and not node.busy():
         await asyncio.to_thread(node.tts.run, "Hello.")
         await asyncio.to_thread(node.stt.run, bytes(STT_RATE * 2))
         log.info("Ready")
+    if node.parakeet:
+        await asyncio.to_thread(node.parakeet.fetch)
+        if node.parakeet.folder and env("PRELOAD", "1") == "1" and not node.busy():
+            await asyncio.to_thread(node.hear, bytes(STT_RATE * 2), None, PARAKEET)
+            log.info("Parakeet ready")
     await node.watch()
 
 

@@ -64,7 +64,7 @@ class FakeVoice:
         voice = self
 
         class Handler(AsyncEventHandler):
-            heard, language = 0, None
+            heard, language, model = 0, None, None
 
             async def handle_event(self, event):
                 if voice.frozen:
@@ -88,11 +88,11 @@ class FakeVoice:
                     await self.write_event(AudioChunk(rate=44100, width=2, channels=1, audio=b"\0\0" * 4410).event())
                     await self.write_event(AudioStop().event())
                 elif Transcribe.is_type(event.type):
-                    self.language = Transcribe.from_event(event).language
+                    self.language, self.model = Transcribe.from_event(event).language, Transcribe.from_event(event).name
                 elif AudioChunk.is_type(event.type):
                     self.heard += len(AudioChunk.from_event(event).audio)
                 elif AudioStop.is_type(event.type):
-                    await self.write_event(Transcript(text=f"{self.heard} {self.language}").event())
+                    await self.write_event(Transcript(text=f"{self.heard} {self.language}" + (f" {self.model}" if self.model else "")).event())
                 return True
 
         server = AsyncServer.from_uri("tcp://127.0.0.1:0")
@@ -182,9 +182,9 @@ class Speech(unittest.IsolatedAsyncioTestCase):
         form.add_field("file", b"not audio", filename="a.wav")
         self.assertEqual((await client.post("/v1/audio/transcriptions", data=form)).status, 400)
 
-    async def wyoming(self, handler, addresses, *events):
+    async def wyoming(self, handler, addresses, *events, options=()):
         server = AsyncServer.from_uri("tcp://127.0.0.1:0")
-        await server.start(partial(handler, lambda: addresses))
+        await server.start(partial(handler, lambda: addresses, *options))
         self.addAsyncCleanup(server.stop)
         client = AsyncTcpClient("127.0.0.1", server._server.sockets[0].getsockname()[1])
         await client.connect()
@@ -270,9 +270,9 @@ class Speech(unittest.IsolatedAsyncioTestCase):
         fmt = {"rate": 16000, "width": 2, "channels": 1}
         events = [Transcribe(language="pt").event(), AudioStart(**fmt).event(),
                   AudioChunk(audio=b"\0" * 3200, **fmt).event(), AudioStop().event()]
-        client = await self.wyoming(speech.SttServer, [await FakeVoice().start(self)], *events)
-        self.assertEqual(Transcript.from_event(await client.read_event()).text, "3200 pt")
-        client = await self.wyoming(speech.SttServer, [], *events)
+        client = await self.wyoming(speech.SttServer, [await FakeVoice().start(self)], *events, options=["parakeet"])
+        self.assertEqual(Transcript.from_event(await client.read_event()).text, "3200 pt parakeet")
+        client = await self.wyoming(speech.SttServer, [], *events, options=["parakeet"])
         self.assertEqual(Error.from_event(await client.read_event()).code, "voice-offline")
 
 

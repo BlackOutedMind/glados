@@ -3,6 +3,7 @@
 style-bert-vits2==2.5.0
 wyoming==1.12.0
 faster-whisper==1.2.1
+onnx-asr==0.13.0
 av<19              # faster-whisper 1.2.1 fails with av 19
 transformers==5.27.1
 nltk==3.10.4

@@ -44,6 +44,7 @@ In `.env` beside `compose.yaml`:
 | `NODES` | `tesla=192.168.1.140,desktop=192.168.1.90` | Machines, best for chat first |
 | `LLM_NODES` | all of `NODES` | Order for chat. Set it if `NODES` has a machine that only speaks, such as a [phone](../phone/README.md) |
 | `VOICE_NODES` | `desktop,tesla` | Order for speech |
+| `HOME_HEARING` | `parakeet` | Speech-to-text for Home Assistant. `whisper` goes back to the one that Discord and Open WebUI always use |
 | `LLM_MODEL` | `gemma4:e4b-it-qat` | The shared model |
 | `EXACT_MODELS` | `k2-horizon:7b` | Other models that may be asked for by name |
 | `LLM_NUM_CTX` | `12288` | Context size for the shared model. Set the same in `node/.env`. In long talks the oldest turns are left out, so that there is always room for an answer |

@@ -115,6 +115,7 @@ class Orchestrator:
         self.http_port = int(get("NODE_HTTP_PORT", "8766"))
         self.tts_port = int(get("NODE_TTS_PORT", "10201"))
         self.stt_port = int(get("NODE_STT_PORT", "10301"))
+        self.home_hearing = get("HOME_HEARING", "parakeet")
         self.persona = Persona(get("PERSONA_DIR", "/app/persona"), get("STYLE_FILE", None),
                                int(get("STYLE_MAX_LINES", "40")))
         self.preload = get("PRELOAD", "1") == "1"
@@ -477,7 +478,7 @@ async def main():
         await web.TCPSite(runner, port=port).start()
     tts, stt = AsyncServer.from_uri("tcp://0.0.0.0:10200"), AsyncServer.from_uri("tcp://0.0.0.0:10300")
     await tts.start(partial(speech.TtsServer, o.tts_addresses))
-    await stt.start(partial(speech.SttServer, o.stt_addresses))
+    await stt.start(partial(speech.SttServer, o.stt_addresses, o.home_hearing))
     log.info("Listening. Chat: %s. Voice: %s. Model: %s", ", ".join(o.llm_order), ", ".join(o.voice_order), o.model)
     await asyncio.Event().wait()
 

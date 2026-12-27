@@ -215,10 +215,10 @@ def chunk_of(start, pcm):
     return AudioChunk(rate=start.rate, width=start.width, channels=start.channels, audio=pcm)
 
 
-async def transcribe(addresses, pcm, language=None):
-    """Text for 16 kHz mono 16-bit samples."""
+async def transcribe(addresses, pcm, language=None, model=None):
+    """Text for 16 kHz mono 16-bit samples. A voice machine that doesn't know the model uses Whisper."""
     fmt = {"rate": STT_RATE, "width": 2, "channels": 1}
-    events = [Transcribe(language=language).event(), AudioStart(**fmt).event()]
+    events = [Transcribe(name=model, language=language).event(), AudioStart(**fmt).event()]
     events += [AudioChunk(audio=pcm[i:i + 32000], **fmt).event() for i in range(0, len(pcm), 32000)]
     events.append(AudioStop().event())
     began = time.monotonic()
@@ -434,9 +434,9 @@ class TtsServer(AsyncEventHandler):
 
 
 class SttServer(AsyncEventHandler):
-    def __init__(self, addresses, *args):
+    def __init__(self, addresses, model, *args):
         super().__init__(*args)
-        self.addresses = addresses
+        self.addresses, self.model = addresses, model
         self.language = None
         self.reset()
 
@@ -455,7 +455,7 @@ class SttServer(AsyncEventHandler):
             self.audio += self.converter.convert(AudioChunk.from_event(event)).audio
         elif AudioStop.is_type(event.type):
             try:
-                text = await transcribe(self.addresses(), bytes(self.audio), self.language) if self.audio else ""
+                text = await transcribe(self.addresses(), bytes(self.audio), self.language, self.model) if self.audio else ""
                 await self.write_event(Transcript(text=text).event())
             except VoiceOffline as e:
                 await self.write_event(Error(text=str(e), code="voice-offline").event())
