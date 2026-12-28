@@ -10,9 +10,9 @@ import asyncio
 import gc
 import logging
 import os
-import threading
 import time
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 
@@ -57,35 +57,43 @@ def env(name, default):
 
 
 class Engine:
-    """A model that loads on first use and can be dropped again."""
+    """A model that loads on first use and can be dropped again.
+
+    It always runs in the same thread, one request at a time. Every thread that a model has run in
+    keeps memory for itself: with a different one for each sentence, the service grew past 8 GB.
+    """
 
     def __init__(self, name):
         self.name = name
-        self.lock = threading.Lock()  # one request at a time per model
+        self.thread = ThreadPoolExecutor(max_workers=1)
         self.loaded = False
         self.last_used = 0.0
 
     def run(self, *args):
-        with self.lock:
-            if not self.loaded:
-                start = time.monotonic()
-                self.load()
-                self.loaded = True
-                log.info("%s loaded in %.1fs", self.name, time.monotonic() - start)
-            try:
-                return self.infer(*args)
-            finally:
-                self.last_used = time.monotonic()
+        return self.thread.submit(self._run, *args).result()
 
     def drop(self, reason):
-        with self.lock:
-            if self.loaded:
-                self.unload()
-                self.loaded = False
-                gc.collect()
-                if torch.cuda.is_available():
-                    torch.cuda.empty_cache()
-                log.info("%s unloaded: %s", self.name, reason)
+        self.thread.submit(self._drop, reason).result()
+
+    def _run(self, *args):
+        if not self.loaded:
+            start = time.monotonic()
+            self.load()
+            self.loaded = True
+            log.info("%s loaded in %.1fs", self.name, time.monotonic() - start)
+        try:
+            return self.infer(*args)
+        finally:
+            self.last_used = time.monotonic()
+
+    def _drop(self, reason):
+        if self.loaded:
+            self.unload()
+            self.loaded = False
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            log.info("%s unloaded: %s", self.name, reason)
 
 
 class Tts(Engine):

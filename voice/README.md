@@ -12,7 +12,7 @@ Stop anything already listening on ports 10201 and 10301 first, or change the po
 
 While the desktop is in use, the Tesla P4 also runs the LLM, and Gemma takes about 6.1 GB of its memory. Speech and Whisper on the GPU don't fit next to that with any margin, so both use the CPU by default and take no GPU memory.
 
-Measured in the container on 4 modern CPU cores, with about 3.3 GB of RAM, before Parakeet, which adds about 1 GB. For the second column, the same cores were told to do without AVX:
+Measured in the container on 4 modern CPU cores, where all three models together settled at 5.7 GB of RAM. For the second column, the same cores were told to do without AVX:
 
 | | AVX-512 | No AVX |
 | --- | --- | --- |
