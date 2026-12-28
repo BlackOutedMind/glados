@@ -1,0 +1,6 @@
+# NixOS hands GPUs to containers by CDI name instead of "gpus: all".
+services:
+  ollama:
+    gpus: !reset null
+    devices:
+      - nvidia.com/gpu=all

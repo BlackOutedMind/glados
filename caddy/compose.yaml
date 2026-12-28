@@ -1,0 +1,20 @@
+# HTTPS in front of Open WebUI: run on the management server. See README.md.
+services:
+  caddy:
+    build: .
+    image: glados-caddy
+    restart: unless-stopped
+    ports:
+      - "${HTTPS_PORT:-8443}:443"
+    environment:
+      SITE_NAME: ${SITE_NAME:?Set SITE_NAME in caddy/.env, such as glados.example.com}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:?Set CLOUDFLARE_API_TOKEN in caddy/.env}
+      OPENWEBUI_ADDRESS: ${OPENWEBUI_ADDRESS:?Set OPENWEBUI_ADDRESS in caddy/.env, such as 192.168.1.140:6700}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - data:/data      # the certificate; keep it, Let's Encrypt limits how often you can ask for a new one
+      - config:/config
+
+volumes:
+  data:
+  config:

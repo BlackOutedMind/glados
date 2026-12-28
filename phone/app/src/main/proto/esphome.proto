@@ -1,0 +1,149 @@
+// The parts of ESPHome's native API that a voice assistant needs, cut down from api.proto in github.com/esphome/esphome (MIT).
+// The numbers after "id" are the message types, listed again in Wire.kt.
+syntax = "proto3";
+package esphome;
+option java_package = "glados.phone.proto";
+option java_multiple_files = true;
+option optimize_for = LITE_RUNTIME;
+
+message HelloRequest { string client_info = 1; }                                  // id 1
+message HelloResponse {                                                          // id 2
+  uint32 api_version_major = 1;
+  uint32 api_version_minor = 2;
+  string server_info = 3;
+  string name = 4;
+}
+message AuthenticationRequest {}                                                 // id 3
+message AuthenticationResponse { bool invalid_password = 1; }                    // id 4
+message DisconnectRequest {}                                                     // id 5
+message DisconnectResponse {}                                                    // id 6
+message PingRequest {}                                                           // id 7
+message PingResponse {}                                                          // id 8
+message DeviceInfoRequest {}                                                     // id 9
+message DeviceInfoResponse {                                                     // id 10
+  string name = 2;
+  string mac_address = 3;
+  string esphome_version = 4;
+  string model = 6;
+  string manufacturer = 12;
+  string friendly_name = 13;
+  uint32 voice_assistant_feature_flags = 17;
+}
+message ListEntitiesRequest {}                                                   // id 11
+message ListEntitiesSwitchResponse {                                             // id 17
+  string object_id = 1;
+  fixed32 key = 2;
+  string name = 3;
+  string icon = 5;
+  uint32 entity_category = 8;
+}
+message ListEntitiesDoneResponse {}                                              // id 19
+message SubscribeStatesRequest {}                                                // id 20
+message SwitchStateResponse {                                                    // id 26
+  fixed32 key = 1;
+  bool state = 2;
+}
+message SwitchCommandRequest {                                                   // id 33
+  fixed32 key = 1;
+  bool state = 2;
+}
+message ListEntitiesMediaPlayerResponse {                                        // id 63
+  string object_id = 1;
+  fixed32 key = 2;
+  string name = 3;
+  bool supports_pause = 8;
+}
+enum MediaPlayerState {
+  MEDIA_PLAYER_STATE_NONE = 0;
+  MEDIA_PLAYER_STATE_IDLE = 1;
+  MEDIA_PLAYER_STATE_PLAYING = 2;
+  MEDIA_PLAYER_STATE_PAUSED = 3;
+}
+message MediaPlayerStateResponse {                                               // id 64
+  fixed32 key = 1;
+  MediaPlayerState state = 2;
+  float volume = 3;
+  bool muted = 4;
+}
+enum MediaPlayerCommand {
+  MEDIA_PLAYER_COMMAND_PLAY = 0;
+  MEDIA_PLAYER_COMMAND_PAUSE = 1;
+  MEDIA_PLAYER_COMMAND_STOP = 2;
+  MEDIA_PLAYER_COMMAND_MUTE = 3;
+  MEDIA_PLAYER_COMMAND_UNMUTE = 4;
+}
+message MediaPlayerCommandRequest {                                              // id 65
+  fixed32 key = 1;
+  bool has_command = 2;
+  MediaPlayerCommand command = 3;
+  bool has_volume = 4;
+  float volume = 5;
+  bool has_media_url = 6;
+  string media_url = 7;
+}
+message SubscribeVoiceAssistantRequest { bool subscribe = 1; }                   // id 89
+message VoiceAssistantRequest {                                                  // id 90
+  bool start = 1;
+  string conversation_id = 2;
+  string wake_word_phrase = 5;
+}
+message VoiceAssistantResponse { bool error = 2; }                               // id 91
+enum VoiceAssistantEvent {
+  VOICE_ASSISTANT_ERROR = 0;
+  VOICE_ASSISTANT_RUN_START = 1;
+  VOICE_ASSISTANT_RUN_END = 2;
+  VOICE_ASSISTANT_STT_START = 3;
+  VOICE_ASSISTANT_STT_END = 4;
+  VOICE_ASSISTANT_INTENT_START = 5;
+  VOICE_ASSISTANT_INTENT_END = 6;
+  VOICE_ASSISTANT_TTS_START = 7;
+  VOICE_ASSISTANT_TTS_END = 8;
+  VOICE_ASSISTANT_STT_VAD_START = 11;
+  VOICE_ASSISTANT_STT_VAD_END = 12;
+  VOICE_ASSISTANT_INTENT_PROGRESS = 100;
+}
+message VoiceAssistantEventData {
+  string name = 1;
+  string value = 2;
+}
+message VoiceAssistantEventResponse {                                            // id 92
+  VoiceAssistantEvent event_type = 1;
+  repeated VoiceAssistantEventData data = 2;
+}
+message VoiceAssistantAudio {                                                    // id 106
+  bytes data = 1;
+  bool end = 2;
+}
+enum VoiceAssistantTimerEvent {
+  VOICE_ASSISTANT_TIMER_STARTED = 0;
+  VOICE_ASSISTANT_TIMER_UPDATED = 1;
+  VOICE_ASSISTANT_TIMER_CANCELLED = 2;
+  VOICE_ASSISTANT_TIMER_FINISHED = 3;
+}
+message VoiceAssistantTimerEventResponse {                                       // id 115
+  VoiceAssistantTimerEvent event_type = 1;
+  string timer_id = 2;
+  string name = 3;
+  uint32 total_seconds = 4;
+  uint32 seconds_left = 5;
+  bool is_active = 6;
+}
+message VoiceAssistantAnnounceRequest {                                          // id 119
+  string media_id = 1;
+  string text = 2;
+  string preannounce_media_id = 3;
+  bool start_conversation = 4;
+}
+message VoiceAssistantAnnounceFinished { bool success = 1; }                     // id 120
+message VoiceAssistantWakeWord {
+  string id = 1;
+  string wake_word = 2;
+  repeated string trained_languages = 3;
+}
+message VoiceAssistantConfigurationRequest {}                                    // id 121
+message VoiceAssistantConfigurationResponse {                                    // id 122
+  repeated VoiceAssistantWakeWord available_wake_words = 1;
+  repeated string active_wake_words = 2;
+  uint32 max_active_wake_words = 3;
+}
+message VoiceAssistantSetConfiguration { repeated string active_wake_words = 1; } // id 123

@@ -1,14 +1,25 @@
-# GLaDOS host layout. Read by the request orchestrator on the management server.
+# GLaDOS's machines, addresses and ports, in one place. For people: each service has its own settings.
 #
-# Routing:
-#   - One GPU host free  -> it runs LLM + TTS + STT.
-#   - Both GPU hosts free -> split: one runs the LLM, the other runs TTS + STT.
-#   - The todo markdown lives on the host that runs the LLM (todo.path below).
+# Routing (orchestrator/server.py):
+#   - Chat goes to the first free machine of llm_order, speech to the first of voice_order.
+#     Both GPU hosts free -> split: the P4 thinks, the desktop talks and listens.
+#     One free -> it does everything.
+#   - The desktop is only free while its busy file is absent (see availability below).
+#     While it is busy, new requests go to the Tesla P4, running ones finish, and
+#     the desktop's models are unloaded. So the P4 must be able to do everything alone.
+#   - The todo lists are in Home Assistant, whichever host runs the LLM (todo below).
 
 orchestrator:
   host: 192.168.1.110
-  role: management        # Home Assistant, Discord bot, Open WebUI, orchestrator. No heavy compute.
-  default_llm_host: desktop   # TODO: confirm which GPU host is the default LLM host
+  role: management        # Home Assistant, Discord bot, orchestrator, Caddy. No heavy compute.
+  llm_order: [tesla, desktop]
+  voice_order: [oneplus, desktop, tesla]   # the phone only speaks; hearing starts at the desktop
+  ports:
+    api: 11434            # Ollama and OpenAI APIs, speech, web page
+    api_again: 8765       # the same, for callers that expect speech there
+    tts: 10200            # Wyoming, for Home Assistant
+    stt: 10300            # Wyoming, for Home Assistant
+    https: 8443           # caddy/, optional; 443 is taken
 
 gpu_hosts:
   desktop:
@@ -16,17 +27,41 @@ gpu_hosts:
     gpu: RTX 5050
     os: nixos
     can_run: [llm, tts, stt]
-    todo:
-      path: /var/lib/glados/todo/TODO.md
+    ports:                # opened by hosts/desktop/ai-node-busy.nix
+      node: 8766          # node/
+      tts: 10201          # Wyoming
+      stt: 10301          # Wyoming
+    availability:         # written by hosts/desktop/ai-node-busy.sh; thresholds are set in the .nix
+      busy_file: /var/lib/ai-node/busy   # exists = busy, contents = reason; read by node/ and voice/
+      when_busy: tesla    # GPU host that takes new requests
   tesla:
     address: 192.168.1.140
     gpu: Tesla P4
     os: debian-docker
     media_host: true      # all media lives here
     can_run: [llm, tts, stt]
-    todo:
-      path: /srv/glados/todo/TODO.md   # bind-mounted into the LLM container
+    ports:
+      node: 8766          # node/
+      tts: 10201          # Wyoming, voice/compose.yaml
+      stt: 10301          # Wyoming, voice/compose.yaml
+
+phones:                   # see phone/README.md
+  oneplus:                # OnePlus 12, always plugged in. Its address is in orchestrator/.env
+    can_run: [tts]
+    ports:
+      tts: 10201          # Wyoming
+      ava: 6053           # the Ava app, which listens for "Hey GLaDOS"
+
+voice:                    # see voice/README.md
+  device: {tesla: cpu, desktop: cuda}    # the P4's memory is for the LLM
+
+openwebui: http://192.168.1.140:6700     # its Ollama address is the orchestrator's
+
+alerts: http://192.168.1.110:8772/alerts  # bot/; Grafana sends its critical alerts here
+
+music: http://192.168.1.140:8780         # music/; Discord, Home Assistant, Open WebUI and Minecraft call it
 
 todo:
-  template: todo/TODO.md  # seeded onto the LLM host if the file doesn't exist
+  lists: Home Assistant   # one Local To-do list per category; the only copy
   default_category: Home
+  service: http://192.168.1.140:8771   # todo/; Open WebUI and the Discord bot reach the lists through it
