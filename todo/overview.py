@@ -116,6 +116,12 @@ class Servers:
         found = [(r["metric"], float(r["value"][1])) for r in answer["data"]["result"]]
         return [(labels, value) for labels, value in found if math.isfinite(value)]
 
+    def day(self, prometheus, query, end, step=300):
+        """[(labels, [(unix time, value)])] over the 24 hours before `end`."""
+        answer = self.get(prometheus + "/api/v1/query_range", query=query, start=end - 86400, end=end, step=step)
+        found = [(r["metric"], [(float(t), float(v)) for t, v in r["values"]]) for r in answer["data"]["result"]]
+        return [(labels, [(t, v) for t, v in values if math.isfinite(v)]) for labels, values in found]
+
     def alerts(self):
         """[(name, severity)] of what is firing."""
         found = self.get("/api/prometheus/grafana/api/v1/alerts")["data"]["alerts"] or []
@@ -125,14 +131,18 @@ class Servers:
     def wanted(self, name):
         return name.casefold() not in self.ignore
 
-    def overview(self):
-        def attempt(work, *arguments):
-            try:
-                return work(*arguments)
-            except (OSError, KeyError, TypeError) as e:
-                print(f"Overview: {e!r}", flush=True)
-                return None
+    @staticmethod
+    def attempt(work, *arguments):
+        """None if it fails."""
+        try:
+            return work(*arguments)
+        except (OSError, KeyError, TypeError) as e:
+            print(f"Overview: {e!r}", flush=True)
+            return None
 
+    def gather(self):
+        """(alerts, {query name: answer}), None for what is unknown."""
+        attempt = self.attempt
         with ThreadPoolExecutor(8) as pool:
             alerts = pool.submit(attempt, self.alerts)
             prometheus = attempt(self.prometheus)
@@ -140,6 +150,10 @@ class Servers:
             alerts, found = alerts.result(), {name: answer.result() for name, answer in asked.items()}
         if alerts is None and not any(v is not None for v in found.values()):
             raise OSError("neither Grafana's alerts nor Prometheus answered")
+        return alerts, found
+
+    def overview(self):
+        alerts, found = self.gather()
         return " ".join([*self.about_alerts(alerts), *self.about_health(found)])
 
     @staticmethod
@@ -152,15 +166,14 @@ class Servers:
         other = [name for name, severity in alerts if severity.lower() != "critical"]
         return ([f"Critical alerts: {several(critical)}."] if critical else []) + ([f"Other alerts: {several(other)}."] if other else [])
 
-    def about_health(self, found):
-        said, unknown = [], []
+    @staticmethod
+    def names(found):
+        return {labels["id"]: labels.get("name") or labels["id"] for labels, _ in found.get("names") or []}
 
-        def got(name, what):
-            if found.get(name) is None and what not in unknown:
-                unknown.append(what)
-            return found.get(name) or []
-
-        names = {labels["id"]: labels.get("name") or labels["id"] for labels, _ in got("names", "the virtual machines")}
+    def about_services(self, found, got):
+        """What is down: services, machines, guests and pools. `got` gives an answer and notes what is unknown."""
+        said, names = [], self.names(found)
+        got("names", "the virtual machines")
         probes = got("services", "the services")
         services = {service(labels): value for labels, value in probes if self.wanted(service(labels))}
         old = {service(labels) for labels, _ in found.get("old") or []}
@@ -183,7 +196,18 @@ class Servers:
             said.append(f"The other {up} services answer." if long else f"All {up} services answer.")
         if pools := got("pools", "the ZFS pools"):
             said.append("ZFS pools in trouble: " + several(f"{p.get('zpool')} is {p.get('state')}" for p, _ in pools) + ".")
+        return said
 
+    def about_health(self, found):
+        unknown = []
+
+        def got(name, what):
+            if found.get(name) is None and what not in unknown:
+                unknown.append(what)
+            return found.get(name) or []
+
+        said = self.about_services(found, got)
+        names = self.names(found)
         disks = self.disks(got("disks", "the disks"), got("guest_disks", "the disks"), found.get("storages") or [], names)
         if full := [f"{name} {value:.0f}%" for name, value in disks if value >= DISK]:
             said.append(f"Almost full: {several(full)}.")
@@ -196,7 +220,7 @@ class Servers:
             said.append(f"Memory in use: {several(f'{name} {value:.0f}%' for name, value in memory)}.")
         if hot := [f"{machine(labels)} {value:.0f} °C" for labels, value in got("heat", "the temperatures")]:
             said.append(f"Hot: {several(hot)}.")
-        if not (services or disks or memory or unknown):
+        if not (found.get("services") or disks or memory or unknown):
             said.append("Prometheus has no measurements of services, disks or memory, so their state is unknown.")
         if unknown:
             said.append(f"Unknown right now: {several(unknown)}.")

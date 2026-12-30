@@ -54,6 +54,8 @@ Alerts with another severity are ignored, and ones without any are passed on, si
 
 The people in `TODO_USERS` can say "remind me to call mom at 5" anywhere. When it is time, `todo/` hands the reminder to port 8772 here, with `TODO_TOKEN` as the password, and she sends it to them in a direct message. Reading and cancelling reminders, and your Google Calendar, only work in **direct messages**. Rebuild `todo/` first.
 
+The **morning digest** comes the same way, to `/digest` on that port: the day, the weather and the servers, at 8:00. See `todo/README.md`.
+
 ## Settings
 
 All optional.

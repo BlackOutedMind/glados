@@ -25,6 +25,7 @@ import alerts
 import brat
 import days
 import due
+import morning
 import polls
 from brain import BRAT_STYLES, CALENDAR_TOOLS, CITY_WEATHER_TOOL, HOME_TOOLS, MEME_TOOL, MINECRAFT_TOOL, TODO_TOOLS, TOOLS, Brain, Unreachable
 from call import Call, Speech, VoiceOffline, wake_pattern
@@ -190,6 +191,7 @@ class Glados(commands.Bot):
         wanted = {}
         if s.todo_token and s.todo_users:
             wanted["/reminders"] = due.Reminders(self, s.todo_token, s.todo_users).receive
+            wanted["/digest"] = morning.Digest(self, s.todo_token, s.todo_users).receive
         if wanted or s.alert_token and s.alert_users:
             self.alerts = alerts.Alerts(self, s.alert_token if s.alert_users else "", s.alert_users, s.alert_severities, s.alert_speak_url,
                                         s.alert_repeat, more=wanted)

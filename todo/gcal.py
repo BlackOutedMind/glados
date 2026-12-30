@@ -160,6 +160,12 @@ class Calendar:
         until = when.clock(event["end"]) if same_half else when.say(event["end"], event["start"]).replace("tomorrow", "the next day")
         return when.clock(event["start"]) + ("" if event["end"] <= event["start"] else f" to {until}")
 
+    def today(self):
+        """What is still to come today, or going on."""
+        now = self.now()
+        start, end = when.span("today", now)
+        return [e for e in self.events(start, end) if e["end"] > now or e["end"] == e["start"] >= now]
+
     def describe(self, event, now):
         return f"{when.day_name(event['start'], now)}, {self.time_of(event)}"
 
