@@ -49,6 +49,8 @@ class DigestTest(unittest.IsolatedAsyncioTestCase):
             return r.status, await r.json()
 
     async def test_sends_once_a_day(self):
+        await self.post({**BODY, "again": True})     # doesn't count as the day's
+        self.sent.clear(), self.facts.clear()
         self.ready = False
         self.assertEqual(await self.post(BODY), (200, {"sent": False}))
         self.ready = True

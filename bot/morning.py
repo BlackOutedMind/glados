@@ -61,7 +61,7 @@ class Digest:
             except TimeoutError:
                 line = FALLBACK
             sent = await alerts.send(self.bot, self.users, pieces(" ".join(line.split())[:500], sections))
-            if sent:
+            if sent and not body.get("again"):     # a try at night must not replace the one in the morning
                 self.bot.state.data["digest"] = date
                 self.bot.state.save()
         log.info("Morning digest sent on Discord: %s", sent)     # not what it says
