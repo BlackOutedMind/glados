@@ -68,8 +68,14 @@ def containers():
     return [container(c) for c in json.loads(run("docker", "inspect", *listed.stdout.split()).stdout or "[]")]
 
 
+def sources(said):
+    """(whether any package source answered, the hosts of those that failed) from what apt-get update printed."""
+    failed = re.findall(r"^Err:\d+ (\S+)", said, re.M)
+    return bool(re.search(r"^(?:Get|Hit):\d+ ", said, re.M)), sorted({re.sub(r"^\w+:/*", "", url).split("/")[0] for url in failed})
+
+
 def updates():
-    """{count, security, names, checked}, or None without apt."""
+    """{count, security, names, checked, failed}, or None without apt."""
     if not shutil.which("apt-get"):
         return None
     lists, done = CACHE / "lists", CACHE / "refreshed"
@@ -79,10 +85,11 @@ def updates():
     if not done.exists() or time.time() - done.stat().st_mtime > REFRESH:
         try:
             fetched = run("apt-get", *own, "-q", "update", timeout=300)
+            answered, failed = sources(fetched.stdout)
             if fetched.returncode:
                 print(f"apt-get update: {fetched.stderr.strip()[:300]}", file=sys.stderr)
-            else:
-                done.touch()
+            if not fetched.returncode or answered and failed:   # one broken source must not hide the updates of the others
+                done.write_text("\n".join(failed))
         except subprocess.TimeoutExpired:
             print("apt-get update took too long", file=sys.stderr)
     if not done.exists():
@@ -92,7 +99,7 @@ def updates():
     security = [name for name, about in found if re.search(r"security", about, re.I)]
     names = security + [name for name, _ in found if name not in security]
     return {"count": None if planned.returncode else len(found), "security": len(security), "names": names[:20],
-            "checked": int(done.stat().st_mtime)}
+            "checked": int(done.stat().st_mtime), "failed": done.read_text().split()}
 
 
 def report():

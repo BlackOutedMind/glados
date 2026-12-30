@@ -74,7 +74,8 @@ class Reports:
                                "wanted": bool(c.get("wanted")), **{k: int(c.get(k) or 0) for k in ("finished", "created")}} for c in containers]
             if updates is not None:
                 updates = {"count": None if updates.get("count") is None else int(updates["count"]), "security": int(updates.get("security") or 0),
-                           "names": [str(n)[:60] for n in updates.get("names") or []][:20], "checked": int(updates.get("checked") or 0)}
+                           "names": [str(n)[:60] for n in updates.get("names") or []][:20], "checked": int(updates.get("checked") or 0),
+                           "failed": [str(n)[:80] for n in updates.get("failed") or []][:5]}
         except (KeyError, TypeError, AttributeError) as e:
             raise ValueError("not a report") from e
         with self.lock:
@@ -347,6 +348,8 @@ class Digest:
                 said.append("updates unknown, the package lists can't be fetched")
             if found and found["checked"] and self.reports.now() - found["checked"] > 2 * 86400:
                 said.append(f"checked {ago(self.reports.now() - found['checked'])} ago")
+            if found and found.get("failed"):
+                said.append(f"can't check the packages from {several(found['failed'])}")
             if reboot:
                 said.append("needs a restart to finish earlier updates")
             if not said:

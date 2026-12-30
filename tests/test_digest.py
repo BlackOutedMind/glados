@@ -181,10 +181,12 @@ class DigestTest(unittest.TestCase):
         host("b", count=0)
         host("c", count=0, reboot=True)
         host("d", count=None)
+        host("f", count=0, failed=["pkg.example.com"])
         host("e", count=0, checked=NOW.timestamp() - 5 * 86400)
         self.assertEqual(self.lines("System updates"), [
             "⚠️ a: 7 updates, 1 for security: p0, p1, p2, p3, p4 and 2 more.", "⚠️ c: needs a restart to finish earlier updates.",
-            "d: updates unknown, the package lists can't be fetched.", "e: checked 5 days ago.", "Up to date: b."])
+            "d: updates unknown, the package lists can't be fetched.", "e: checked 5 days ago.",
+            "f: can't check the packages from pkg.example.com.", "Up to date: b."])
 
     def test_media(self):
         def item(kind, name, hours, **more):
@@ -254,6 +256,11 @@ class DigestTest(unittest.TestCase):
 
 
 class ReportTest(unittest.TestCase):
+    def test_sources(self):
+        self.assertEqual(report.sources("Hit:1 http://deb.debian.org/debian bookworm InRelease\nErr:2 https://dl.example.com/x any InRelease\n  EXPKEYSIG"),
+                         (True, ["dl.example.com"]))
+        self.assertEqual(report.sources("Err:1 http://deb.debian.org/debian bookworm InRelease")[0], False)
+
     def test_container(self):
         found = report.container({"Name": "/web", "Id": "0123456789abcdef", "RestartCount": 3, "Created": "2026-12-29T13:43:21.5Z",
                                   "HostConfig": {"RestartPolicy": {"Name": "unless-stopped"}},
