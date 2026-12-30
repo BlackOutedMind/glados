@@ -121,6 +121,32 @@ An app in this personal mode needs no review by Google, and its login [doesn't e
 - An event without an end lasts an hour. Moving a repeating event moves only that one. Deleting can be for all of them.
 - 3/4 can be March or April, so she asks. Say the month's name.
 
+## Morning digest
+
+At 8:00 she sends the people in `TODO_USERS` a direct message on Discord: her line, then
+
+- today's events with their names, and the weather
+- alerts and what is down, the three main disks with how much they grew, and the health of every disk
+- CPU and memory spikes of the last 24 hours, with the time and how long they lasted
+- every container on every machine, by name
+- new movies, shows and albums, and the system updates that wait
+
+⚠️ marks what needs you. What can't be read is called unknown. If the bot is off, she tries again until noon.
+
+- `DIGEST_AT` in `.env` is the time, `08:00` in Home Assistant's time zone. Empty means no digest. Started between then and noon, this service sends the one of that day at once.
+- `DIGEST_DISKS` names the main disks as Proxmox calls its storages, separated by commas. Without it, they are the three biggest that aren't folders or backups.
+- It uses what you have set up above: Google Calendar, the server overview, Jellyfin and Jellyseerr. With `JELLYFIN_KEY` the new media has single episodes and albums, with only Jellyseerr just movies, shows and seasons.
+- Disk health comes from the metrics `disk_health_*` in Prometheus.
+- What is in `IGNORE_SERVICES` is left out, containers too.
+- See it now: `docker compose exec todo python server.py digest`. Add `send` to also get it on Discord.
+
+Containers and updates need a small script on each machine, since Prometheus doesn't know them:
+
+1. Put `REPORT_TOKEN=<openssl rand -hex 24>` in `.env`, then `docker compose up -d --build`. The token can only hand in reports.
+2. On each machine, as a user who may run `docker ps`, put `hosts/report/report.py` in a folder where it can stay, and run `python3 report.py install`. It asks for the token and reports every 15 minutes through that user's cron.
+
+It needs no root, changes nothing on the system and installs no updates. For the updates it keeps its own copy of apt's package lists, so they are right even where nobody runs `apt update`. It works on a machine without Docker too, such as Proxmox itself. `report.py --print` shows what it sends, `report.py remove` ends it.
+
 ## Good to know
 
 - `list_inputs`, `switch_receiver` and `receiver_power` use the scripts under Receiver in `homeassistant/README.md`. Without them she says that the inputs are unknown.

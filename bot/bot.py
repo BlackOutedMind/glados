@@ -26,6 +26,7 @@ import brat
 import days
 import due
 import inbox
+import morning
 import polls
 from brain import BRAT_STYLES, CALENDAR_TOOLS, CITY_WEATHER_TOOL, HOME_TOOLS, INBOX_TOOLS, MEME_TOOL, MINECRAFT_TOOL, TODO_TOOLS, TOOLS, Brain, Unreachable
 from call import Call, Speech, VoiceOffline, wake_pattern
@@ -194,6 +195,7 @@ class Glados(commands.Bot):
         wanted = {}
         if s.todo_token and s.todo_users:
             wanted["/reminders"] = due.Reminders(self, s.todo_token, s.todo_users).receive
+            wanted["/digest"] = morning.Digest(self, s.todo_token, s.todo_users).receive
         if wanted or s.alert_token and s.alert_users:
             self.alerts = alerts.Alerts(self, s.alert_token if s.alert_users else "", s.alert_users, s.alert_severities, s.alert_speak_url,
                                         s.alert_repeat, more=wanted)
@@ -820,7 +822,18 @@ class Glados(commands.Bot):
         self.history[message.channel.id].append({"role": "assistant", "content": reply})
         for _, key in lines:
             if key:
-                self.inbox.follow(message.reply, key)
+                self.inbox.follow(self.privately(message), key)
+
+    @staticmethod
+    def privately(message):
+        """Sends news about a message to its author's direct messages, or as a reply if they don't take any."""
+        async def send(text):
+            try:
+                await message.author.send(text)
+            except discord.HTTPException:
+                await message.reply(text)
+
+        return send
 
     async def speak(self, call, text):
         try:

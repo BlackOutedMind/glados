@@ -27,6 +27,9 @@ services:
       JELLYSEERR_KEY: ${JELLYSEERR_KEY:-}
       JELLYSEERR_USER: ${JELLYSEERR_USER:-}
       BOT_URL: ${BOT_URL-http://192.168.1.110:8772}      # sends reminders on Discord; empty: only out loud at home
+      DIGEST_AT: ${DIGEST_AT-08:00}          # the morning digest on Discord; empty: none
+      DIGEST_DISKS: ${DIGEST_DISKS:-}        # storages in Proxmox, comma-separated; empty: the three biggest
+      REPORT_TOKEN: ${REPORT_TOKEN:-}        # for hosts/report/report.py: containers and system updates
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}      # the calendar, from google_login.py, see README.md
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_REFRESH_TOKEN: ${GOOGLE_REFRESH_TOKEN:-}

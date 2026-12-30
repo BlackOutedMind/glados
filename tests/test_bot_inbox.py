@@ -42,7 +42,7 @@ class Inbox(unittest.IsolatedAsyncioTestCase):
                                             "TODO_TOKEN": "x", "TODO_USERS": str(OWNER)}))
         self.bot._connection.user = Fake(id=99, display_name="GLaDOS")
         self.bot.state.guild(1)["inbox_channel_id"] = INBOX
-        self.replies, self.asked, self.done, self.answered = [], [], [], []
+        self.replies, self.asked, self.done, self.answered, self.private = [], [], [], [], []
         self.things = []
 
         async def chat(messages, sorting=False, **more):
@@ -70,8 +70,11 @@ class Inbox(unittest.IsolatedAsyncioTestCase):
         async def reply(text):
             self.replies.append(text)
 
+        async def send(text):
+            self.private.append(text)
+
         guild = Fake(id=1)
-        return Fake(content=text, clean_content=text, author=Fake(id=author, bot=False, display_name="Ana", guild=guild), guild=guild,
+        return Fake(content=text, clean_content=text, author=Fake(id=author, bot=False, display_name="Ana", guild=guild, send=send), guild=guild,
                     channel=Fake(id=channel, guild=guild, typing=Typing), reply=reply, reference=None, mentions=[], attachments=[],
                     flags=Fake(voice=False), jump_url="https://discord.com/1")
 
@@ -94,7 +97,7 @@ class Inbox(unittest.IsolatedAsyncioTestCase):
         lines = self.replies[0].split("\n")
         self.assertEqual(lines[0], "📝 **to-do** · add_todo done.")
         self.assertEqual(lines[1], "🎬 **movie** · Do you mean Dune (2021) or Dune (1984)?")
-        self.assertEqual(self.replies[1], "🎵 Creep is in the library now.")
+        self.assertEqual(self.private[0], "🎵 Creep is in the library now.")
         self.assertTrue(self.asked[0][1])      # as sorting, or the guard would take "bleach" for a danger
         self.assertEqual(len(self.bot.history[INBOX]), 2)
 

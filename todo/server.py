@@ -13,6 +13,7 @@ Needs TODO_TOKEN, HA_URL and HA_TOKEN, GRAFANA_URL and GRAFANA_TOKEN for the ove
 and JELLYSEERR_KEY for requests. The calendar needs what google_login.py gives. Python 3.11+, standard library only.
   server.py                   run the service
   server.py import TODO.md    copy the open tasks of a markdown list into Home Assistant
+  server.py digest [send]     show the morning digest, or also send it on Discord now
 """
 
 import datetime
@@ -30,6 +31,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import category as categories
+import digest
 import gcal
 import reminders
 import watch
@@ -572,7 +574,7 @@ def openapi():
     }
 
 
-def make_server(todos, token, address):
+def make_server(todos, token, address, reports=None, report_token=None):
     class Handler(BaseHTTPRequestHandler):
         timeout = 30
 
@@ -600,7 +602,26 @@ def make_server(todos, token, address):
             else:
                 self.reply(404, {"error": "Not found."})
 
+        def take_report(self):
+            """From hosts/report/report.py. Its token is good for nothing else, since it is on every machine."""
+            given = self.headers.get("Authorization", "")
+            if not report_token or not hmac.compare_digest(given.encode(), f"Bearer {report_token}".encode()):
+                return self.reply(401, {"error": "Wrong or missing token."})
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if not 0 < length <= 512 * 1024:
+                    return self.reply(413, {"error": "Too much data."})
+                body = json.loads(self.rfile.read(length))
+                if not isinstance(body, dict):
+                    raise ValueError("expected an object")
+                reports.take(body)
+            except ValueError as e:
+                return self.reply(400, {"error": f"Bad report: {e}"})
+            self.reply(200, {"ok": True})
+
         def do_POST(self):
+            if self.path == "/report":
+                return self.take_report()
             if not self.allowed():
                 return
             action = ACTIONS.get(self.path.lstrip("/"))
@@ -656,16 +677,29 @@ if __name__ == "__main__":
         os.environ.get("FIRE_TV") or "", os.environ.get("FIRE_TV_INPUT") or "Fire TV", os.environ.get("JELLYFIN_DEVICE") or "")
     if sys.argv[1:2] == ["import"] and len(sys.argv) == 3:
         sys.exit(1 if import_markdown(todo_list, sys.argv[2]) else 0)
-    if sys.argv[1:]:
+    if sys.argv[1:] not in ([], ["digest"], ["digest", "send"]):
         sys.exit(__doc__)
     zone = reminders.Zone(todo_list.home)
+    data = Path(os.environ.get("DATA_DIR") or ".")
     todo_list.reminders = reminders.Reminders(
-        Path(os.environ.get("DATA_DIR") or ".") / "reminders.json", zone, lambda text: todo_list.home.script("glados_say_reminder", 90, message=text) == "said",
+        data / "reminders.json", zone, lambda text: todo_list.home.script("glados_say_reminder", 90, message=text) == "said",
         reminders.Bot(os.environ["BOT_URL"], os.environ["TODO_TOKEN"]) if os.environ.get("BOT_URL") else None)
-    todo_list.reminders.start()
     login = [os.environ.get(n) for n in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN")]
     if all(login):
         todo_list.calendar = gcal.Calendar(gcal.Google(*login), lambda: datetime.datetime.now(ZoneInfo(zone())), todo_list.find)
-    server = make_server(todo_list, os.environ["TODO_TOKEN"], ("0.0.0.0", int(os.environ.get("PORT") or 8771)))
+    reports = digest.Reports(data / "reports.json")
+    overview = digest.Digest(todo_list, reports, lambda: datetime.datetime.now(ZoneInfo(zone())), os.environ.get("DIGEST_DISKS", "").split(","),
+                             todo_list.cinema.jellyfin, jellyseerr)
+    bot = digest.Bot(os.environ["BOT_URL"], os.environ["TODO_TOKEN"]) if os.environ.get("BOT_URL") else None
+    if sys.argv[1:]:
+        found = overview.build()
+        print(digest.as_text(found))
+        if sys.argv[2:]:
+            print("\nSent." if bot and bot({**found, "again": True}) else "\nNOT sent.")
+        sys.exit()
+    todo_list.reminders.start()
+    if bot and os.environ.get("DIGEST_AT"):
+        digest.Morning(data / "digest.json", overview, bot, os.environ["DIGEST_AT"]).start()
+    server = make_server(todo_list, os.environ["TODO_TOKEN"], ("0.0.0.0", int(os.environ.get("PORT") or 8771)), reports, os.environ.get("REPORT_TOKEN"))
     print(f"Lists in Home Assistant at {todo_list.home.url}, listening on {server.server_port}", flush=True)
     server.serve_forever()

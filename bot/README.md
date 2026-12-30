@@ -46,7 +46,7 @@ Choose a channel with `!setup inbox #channel`. Whatever the people in `TODO_USER
 | --- | --- |
 | 📝 to-do | goes on your Home Assistant lists; she picks the list |
 | 🎬 movie, 📺 show | requested in Jellyseerr. If several fit, she asks which: reply to her message with the answer |
-| 🎵 music | downloaded to the library through slskd. She writes again when it is there, or if nobody had it |
+| 🎵 music | downloaded to the library through slskd. She sends you a direct message when it is there, or if nobody had it |
 | 📌 useful-info | kept in the list Useful info, with the whole message and a link to it |
 
 - Small talk and questions in the channel get no tag and no answer. Mention her to talk there. Other people's messages are left alone.
@@ -69,6 +69,8 @@ Alerts with another severity are ignored, and ones without any are passed on, si
 ## Reminders and calendar
 
 The people in `TODO_USERS` can say "remind me to call mom at 5" anywhere. When it is time, `todo/` hands the reminder to port 8772 here, with `TODO_TOKEN` as the password, and she sends it to them in a direct message. Reading and cancelling reminders, and your Google Calendar, only work in **direct messages**. Rebuild `todo/` first.
+
+The **morning digest** comes the same way, to `/digest` on that port: the day, the weather and the servers, at 8:00. See `todo/README.md`.
 
 ## Settings
 
