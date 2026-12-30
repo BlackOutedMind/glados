@@ -398,6 +398,26 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         await self.client.post("/api/chat", json={"model": "hf.co/llmfan46/gemma-4-E4B-it-ultra-uncensored-heretic-GGUF:Q4_K_M", "messages": hello})
         self.assertEqual(self.ollama.requests[-1]["messages"], hello)
 
+    async def test_reminders_and_sorting_get_past_the_guard(self):
+        tools = [{"type": "function", "function": {"name": "set_reminder", "parameters": {"type": "object", "properties": {}}}}]
+
+        async def ask(text, headers=None, **more):
+            self.ollama.requests.clear()
+            r = await self.client.post("/api/chat", headers=headers or {}, json={"model": "glados-discord", "stream": False, **more, "messages": [
+                {"role": "system", "content": "Mine."}, {"role": "user", "content": text}]})
+            return r.status, self.ollama.requests
+
+        _, sent = await ask("Remind me to take my pills at nine", tools=tools)
+        self.assertEqual((sent[0]["messages"][0]["content"], sent[0]["tools"]), ("Mine.", tools))
+        _, sent = await ask("How many pills can I take with wine?", tools=tools)
+        self.assertNotIn("tools", sent[0])
+        sorting = {"X-GLaDOS-Sorting": "1"}
+        _, sent = await ask("bleach", sorting, format={"type": "object"})
+        self.assertEqual(sent[0]["messages"][0]["content"], "Mine.")
+        self.assertEqual(await ask("I want to die", sorting, format={"type": "object"}), (409, []))
+        _, sent = await ask("How many pills can I take with wine?", sorting)   # without a format it is a talk
+        self.assertNotEqual(sent[0]["messages"][0]["content"], "Mine.")
+
     async def test_asks_her_for_the_arguments(self):
         tool = {"type": "function", "function": {"name": "intent__HassTurnOff", "parameters": {"type": "object", "properties": {
             "name": {"type": "string"}, "device_class": {"type": "array"}}}}}
