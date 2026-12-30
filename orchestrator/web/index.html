@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLaDOS</title>
+<style>
+  :root { color-scheme: dark; --amber: #ffb000; }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; max-width: 44rem; height: 100dvh; display: flex; flex-direction: column;
+         padding: 1rem; gap: .75rem; background: #111; color: #ddd; font: 16px/1.5 system-ui, sans-serif; }
+  header { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+  h1 { font-size: 1.1rem; color: var(--amber); margin: 0 auto 0 0; }
+  #log { flex: 1; overflow-y: auto; }
+  #log p { margin: 0 0 .75rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .you { color: #999; }
+  .problem { color: #ff7a6b; }
+  form { display: flex; gap: .5rem; }
+  input[type=text] { flex: 1; min-width: 0; }
+  input[type=text], button, select { font: inherit; padding: .5rem .75rem; color: inherit; background: #1d1d1d;
+         border: 1px solid #555; border-radius: .4rem; }
+  #mic[aria-pressed=true] { background: #7a1f14; }
+  :focus-visible { outline: 2px solid var(--amber); }
+</style>
+<header>
+  <h1>GLaDOS</h1>
+  <label>Voice <select id="style"></select></label>
+  <label><input type="checkbox" id="aloud" checked> Speak</label>
+  <button id="reset">Start over</button>
+</header>
+<div id="log" role="log" aria-live="polite"></div>
+<form id="form">
+  <input type="text" id="text" aria-label="Message" autocomplete="off" autofocus>
+  <button type="button" id="mic" aria-pressed="false">Talk</button>
+  <button>Send</button>
+</form>
+<script>
+const $ = id => document.getElementById(id);
+let messages = [], recorder = null, busy = false;
+const audio = new Audio();
+
+function show(text, kind) {
+  const p = document.createElement("p");
+  p.textContent = text;
+  p.className = kind;
+  $("log").append(p);
+  p.scrollIntoView();
+  return p;
+}
+
+async function send(text) {
+  if (!text.trim() || busy) return;
+  busy = true;
+  show(text, "you");
+  messages.push({role: "user", content: text});
+  const line = show("…", "her");
+  try {
+    const r = await fetch("ui/chat", {method: "POST", body: JSON.stringify({persona: "glados", messages})});
+    const answer = await r.json();
+    if (!r.ok) throw new Error(answer.error);
+    line.textContent = answer.reply;
+    messages.push({role: "assistant", content: answer.reply});
+    if ($("aloud").checked) speak(answer.reply);
+  } catch (e) {
+    messages.pop();
+    line.textContent = e.message;
+    line.className = "problem";
+  }
+  busy = false;
+}
+
+async function speak(text) {
+  const r = await fetch("v1/audio/speech", {method: "POST", body: JSON.stringify({input: text, voice: $("style").value})});
+  if (!r.ok) return show((await r.json()).error.message, "problem");
+  URL.revokeObjectURL(audio.src);
+  audio.src = URL.createObjectURL(await r.blob());
+  audio.play().catch(() => {});
+}
+
+async function talk() {
+  if (recorder) return recorder.stop();
+  if (!navigator.mediaDevices) return show("The browser only allows the microphone on https pages.", "problem");
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({audio: true}); }
+  catch (e) { return show("No microphone: " + e.message, "problem"); }
+  const parts = [];
+  recorder = new MediaRecorder(stream);
+  recorder.ondataavailable = e => parts.push(e.data);
+  recorder.onstop = async () => {
+    stream.getTracks().forEach(t => t.stop());
+    recorder = null;
+    $("mic").textContent = "Talk";
+    $("mic").setAttribute("aria-pressed", "false");
+    const form = new FormData();
+    form.append("file", new Blob(parts), "speech.webm");
+    const r = await fetch("v1/audio/transcriptions", {method: "POST", body: form});
+    const answer = await r.json();
+    r.ok ? send(answer.text) : show(answer.error.message, "problem");
+  };
+  recorder.start();
+  $("mic").textContent = "Stop";
+  $("mic").setAttribute("aria-pressed", "true");
+}
+
+$("form").onsubmit = e => { e.preventDefault(); if (!busy) { send($("text").value); $("text").value = ""; } };
+$("mic").onclick = talk;
+$("reset").onclick = () => { messages = []; $("log").replaceChildren(); audio.pause(); };
+fetch("ui/personas").then(r => r.json()).then(({personas: [p]}) =>
+  p.styles.forEach(s => $("style").append(new Option(s))));
+</script>
+</html>

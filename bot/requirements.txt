@@ -1,0 +1,6 @@
+aiohttp==3.14.5
+discord.py[voice]==2.7.1
+# discord.py 2.7.1 doesn't make the calls davey 0.2 needs: with it, people who join a call later hear nothing.
+davey==0.1.7
+pillow==13.0.0
+yt-dlp[default,deno]==2026.12.12   # YouTube needs a JavaScript runtime since late 2025
