@@ -24,6 +24,7 @@ from aiohttp import web
 from library import Library, label
 import wishes
 from players import Home, HomeAssistant, PlayerError, Spotify
+from soulseek import Fetcher, Slskd
 
 log = logging.getLogger("glados-music")
 
@@ -48,6 +49,11 @@ TOOLS = {
                    {"level": {"type": "integer", "description": "The number they said, such as 30"},
                     "change": {"type": "string", "enum": ["up", "down", "mute", "unmute"],
                                "description": "For louder, quieter, mute and unmute. Leave out when they said a number"}}),
+    "fetch_music": ("Download a song or an album to the music library on the server, for keeps. For \"download Creep by Radiohead\", \"get the"
+                    " album Discovery\" or \"add that song to my library\". Not for playing something.",
+                    {"title": {"type": "string", "description": "Only the title of the song or album"},
+                     "artist": {"type": "string", "description": "Leave out only if you don't know it"},
+                     "kind": {"type": "string", "enum": ["song", "album"], "description": "album only if they said album"}}),
 }
 
 
@@ -96,6 +102,7 @@ class Music:
             float(get("AVR_WAKE_SECONDS", "25")), int(get("VOLUME_MAX", "60")), int(get("VOLUME_JUMP", "20")),
             int(get("VOLUME_STEP", "5")))
         self.scanning = asyncio.Lock()
+        self.fetcher = Fetcher(Slskd(get("SLSKD_URL"), get("SLSKD_KEY")), self.library, self.rescan)
         self.starting = {}        # music that is about to play at home: what was asked for
 
     def link(self, path):
@@ -412,6 +419,33 @@ async def tool_stop(request):
     return web.json_response({"result": (await stop_playing(request.app[MUSIC]))["message"]})
 
 
+async def start_fetching(music, body):
+    """{"ok", "message"}, and the "id" to ask about later if something is on its way."""
+    title, artist = (" ".join(str(body.get(k) or "").split())[:200] for k in ("title", "artist"))
+    album = str(body.get("kind") or "").lower() == "album"
+    if not artist and " by " in title and not music.fetcher.in_library(title, "", album):   # "Stand by Me" may be there as it is
+        title, _, artist = title.rpartition(" by ")
+    try:
+        key, message = await music.fetcher.fetch(title, artist, album)
+    except PlayerError as e:
+        return {"ok": False, "id": "", "message": str(e)}
+    return {"ok": True, "id": key, "message": message}
+
+
+async def fetch(request):
+    return web.json_response(await start_fetching(request.app[MUSIC], await body_of(request)))
+
+
+async def fetched(request):
+    """How a wish for the library is going: working, done or failed. Unknown after a restart."""
+    wish = request.app[MUSIC].fetcher.wishes.get(str((await body_of(request)).get("id")))
+    return web.json_response({"state": wish["state"], "message": wish["message"]} if wish else {"state": "unknown", "message": ""})
+
+
+async def tool_fetch(request):
+    return web.json_response({"result": (await start_fetching(request.app[MUSIC], await body_of(request)))["message"]})
+
+
 async def rescan(request):
     return web.json_response({"ok": True, "tracks": await request.app[MUSIC].rescan()})
 
@@ -435,11 +469,13 @@ async def files(request):
 async def lifetime(app):
     music = app[MUSIC]
     async with aiohttp.ClientSession() as http:
-        music.spotify.http = music.ha.http = http
+        music.spotify.http = music.ha.http = music.fetcher.slskd.http = http
         upkeep = asyncio.create_task(music.upkeep())
         yield
-        upkeep.cancel()
-        await asyncio.gather(upkeep, return_exceptions=True)
+        background = [upkeep, *music.fetcher.tasks]
+        for task in background:
+            task.cancel()
+        await asyncio.gather(*background, return_exceptions=True)
 
 
 def make_app(music):
@@ -455,6 +491,8 @@ def make_app(music):
     app.router.add_post("/volume", volume)
     app.router.add_post("/playing", playing)
     app.router.add_post("/rescan", rescan)
+    app.router.add_post("/fetch", fetch)
+    app.router.add_post("/fetched", fetched)
     app.router.add_get("/status", status)
     app.router.add_get("/files/{key}", files)
     app.router.add_get("/openapi.json", lambda _: web.json_response(openapi()))
@@ -464,6 +502,7 @@ def make_app(music):
     app.router.add_post("/now_playing", tool_playing)
     app.router.add_post("/skip_song", tool_skip)
     app.router.add_post("/clear_queue", tool_clear)
+    app.router.add_post("/fetch_music", tool_fetch)
     return app
 
 

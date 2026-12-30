@@ -38,6 +38,22 @@ If your user id isn't 1000, set `BOT_UID` and `BOT_GID`.
 - **Encrypted calls:** Discord encrypts every call end to end, and discord.py can't receive sound. `hearing.py` does that itself. `davey` stays at 0.1.7: discord.py 2.7.1 doesn't work properly with 0.2. If she can't decrypt a call for a while, she leaves and rejoins.
 - **Links** for `!learn` must be from YouTube, and downloads never fetch other addresses, so nobody can point her at your home network.
 
+## The inbox
+
+Choose a channel with `!setup inbox #channel`. Whatever the people in `TODO_USERS` write there gets a tag and is filed, without mentioning her. One message can hold several things.
+
+| Tag | What happens |
+| --- | --- |
+| 📝 to-do | goes on your Home Assistant lists; she picks the list |
+| 🎬 movie, 📺 show | requested in Jellyseerr. If several fit, she asks which: reply to her message with the answer |
+| 🎵 music | downloaded to the library through slskd. She writes again when it is there, or if nobody had it |
+| 📌 useful-info | kept in the list Useful info, with the whole message and a link to it |
+
+- Small talk and questions in the channel get no tag and no answer. Mention her to talk there. Other people's messages are left alone.
+- Anywhere else, `!sort <text>` does the same, and `!sort` as a reply files someone else's message, such as a friend's film tip.
+- `!setup inbox off` stops it. The answer shows what the services said, not what she thinks she did.
+- Rebuild `music/`, `todo/` and `orchestrator/` first. Movies and shows need Jellyseerr (`todo/README.md`), and music needs slskd (`music/README.md`).
+
 ## Grafana alerts
 
 She sends you a direct message when a critical alert starts and when it's over: a line of hers, with Grafana's own facts under it. If her model is slow or down, you get the facts with a stock line. With `homeassistant/packages/glados_alerts.yaml` she also says new ones out loud between 9:00 and 22:00.

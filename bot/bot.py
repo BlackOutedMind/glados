@@ -25,8 +25,9 @@ import alerts
 import brat
 import days
 import due
+import inbox
 import polls
-from brain import BRAT_STYLES, CALENDAR_TOOLS, CITY_WEATHER_TOOL, HOME_TOOLS, MEME_TOOL, MINECRAFT_TOOL, TODO_TOOLS, TOOLS, Brain, Unreachable
+from brain import BRAT_STYLES, CALENDAR_TOOLS, CITY_WEATHER_TOOL, HOME_TOOLS, INBOX_TOOLS, MEME_TOOL, MINECRAFT_TOOL, TODO_TOOLS, TOOLS, Brain, Unreachable
 from call import Call, Speech, VoiceOffline, wake_pattern
 from jukebox import ONCE, QUEUE, SONG, Radio, Song
 from memes import MemeError, Memes, is_youtube, parse
@@ -61,6 +62,7 @@ HELP = """**Talk to me** by mentioning me, replying to me, or with `!glados <tex
 **Game nights:** `!event <day> [hour] [name]`, `!poll [hours open] [start hour]`
 **Memes:** `!learn [YouTube link or file] [0:10-0:25] phrase | other phrase => answer`, `!memes`, `!meme <name>`, `!triggers <name> => phrase | phrase`, `!rename <name> => <new name>`, `!unlearn <name>`
 **Covers:** `!brat [green|white|remix|scribble|banner] [#background] [#text] <text>`
+**Inbox:** `!sort <text>`, or `!sort` as a reply to a message, files it: to-do, movie, show, music or useful info
 **Other:** `!forget`, `!status`, `!invite`, `!setup`{minecraft}"""
 
 SETUP_HELP = """`!setup poll #channel`: where the weekly poll goes
@@ -68,6 +70,7 @@ SETUP_HELP = """`!setup poll #channel`: where the weekly poll goes
 `!setup event <name>`: name of the game night event
 `!setup title <text>`: title of the poll
 `!setup minecraft #channel|off`: where Minecraft news goes
+`!setup inbox #channel|off`: whatever the owner writes there is sorted and filed, without mentioning me
 `!setup alarms on|off`: reactor alarms (trips and shutdowns are always posted)"""
 
 
@@ -165,6 +168,7 @@ class Glados(commands.Bot):
         self.settings = settings
         self.state = State(settings.data / "state.json")
         self.polls = polls.Polls(self)
+        self.inbox = inbox.Inbox(self)
         self.calls = {}
         self.meme_books = {}
         self.history = collections.defaultdict(lambda: collections.deque(maxlen=settings.history))
@@ -533,6 +537,36 @@ class Glados(commands.Bot):
             log.warning("Music service: %s", e or type(e).__name__)
             raise Problem("the music service doesn't answer.") from e
 
+    async def ask_library(self, path, body, seconds):
+        """The music service's answer about getting music for the library."""
+        s = self.settings
+        if not s.music_url:
+            raise Problem("The music service isn't set up.")
+        try:
+            async with self.http_session.post(f"{s.music_url}/{path}", json=body, timeout=aiohttp.ClientTimeout(total=seconds),
+                                              headers={"Authorization": f"Bearer {s.music_token}"} if s.music_token else {}) as r:
+                answer = await r.json(content_type=None)
+                if r.status != 200 or not isinstance(answer, dict):
+                    raise ValueError(f"status {r.status}")
+                return answer
+        except (aiohttp.ClientError, TimeoutError, ValueError) as e:
+            log.warning("Music service: %s", e or type(e).__name__)
+            raise Problem("The music service doesn't answer.") from e
+
+    async def fetch_music(self, title, artist="", album=False):
+        """Start getting music for the library. {"message", "id"}: the id is empty if nothing is on its way."""
+        # It searches for up to half a minute before it answers.
+        answer = await self.ask_library("fetch", {"title": title, "artist": artist or "", "kind": "album" if album else "song"}, 90)
+        return {"message": str(answer.get("message") or "The music service gave no answer."), "id": str(answer.get("id") or "")}
+
+    async def music_fetched(self, key):
+        """(state, message) of music that was on its way. A service that is down for a moment is no news."""
+        try:
+            answer = await self.ask_library("fetched", {"id": key}, 15)
+        except Problem:
+            return "working", ""
+        return answer.get("state"), str(answer.get("message") or "")
+
     async def music_was_stopped(self):
         try:
             async with self.http_session.post(f"{self.settings.music_url}/stopped", timeout=aiohttp.ClientTimeout(total=2),
@@ -541,13 +575,19 @@ class Glados(commands.Bot):
         except (aiohttp.ClientError, TimeoutError) as e:
             log.warning("Music service: %s", e or type(e).__name__)
 
-    def tools_for(self, guild, member):
+    def is_inbox(self, channel):
+        guild = getattr(channel, "guild", None)
+        return guild is not None and self.state.guild(guild.id).get("inbox_channel_id") == channel.id
+
+    def tools_for(self, guild, member, channel=None):
         todos = TODO_TOOLS if self.may_use_todos(member) else [CITY_WEATHER_TOOL] if self.settings.todo_url and self.settings.todo_token else []
         if guild is None:
             home = HOME_TOOLS + CALENDAR_TOOLS if self.may_use_todos(member) else []
             return [t for t in TOOLS if t["function"]["name"] == "make_brat"] + todos + [
-                t for t in home if self.settings.music_url or t["function"]["name"] not in HOME_MUSIC]
+                t for t in home if self.settings.music_url or t["function"]["name"] not in {*HOME_MUSIC, "fetch_music"}]
         found = [*TOOLS, *todos]
+        if self.may_use_todos(member) and channel is not None and self.is_inbox(channel):   # "the one from 2021", after she asked which
+            found += [t for t in INBOX_TOOLS if self.settings.music_url or t["function"]["name"] != "fetch_music"]
         if self.memes(guild).items:
             found.append(MEME_TOOL)
         if self.has_minecraft(guild):
@@ -571,12 +611,21 @@ class Glados(commands.Bot):
         guild = getattr(member, "guild", None)
         get = arguments.get
         try:
-            if guild is None and (name in HOME_MUSIC or name in CALENDAR_NAMES or name in ("control_home", "request_media")):
+            if name in ("request_media", "fetch_music") and (guild is None or self.is_inbox(channel)):
+                if not self.may_use_todos(member):
+                    return "Failed: this isn't theirs to ask."
+                if name == "request_media":
+                    return await self.todo(name, arguments)
+                answer = await self.fetch_music(str(get("title") or ""), str(get("artist") or ""), get("kind") == "album")
+                if answer["id"]:
+                    self.inbox.follow(channel.send, answer["id"])
+                return answer["message"]
+            if guild is None and (name in HOME_MUSIC or name in CALENDAR_NAMES or name == "control_home"):
                 if not self.may_use_todos(member):
                     return "Failed: this isn't theirs to ask."
                 if name == "control_home":
                     return await self.todo(name, {"request": str(get("request") or said), "conversation": f"discord-{member.id}"})
-                if name == "request_media" or name in CALENDAR_NAMES:
+                if name in CALENDAR_NAMES:
                     return await self.todo(name, arguments)
                 if days.plain(str(get("query") or "")) in ANYTHING:
                     arguments = {**arguments, "query": ""}
@@ -735,7 +784,8 @@ class Glados(commands.Bot):
         spoken = bool(call and self.settings.speak_text)
         try:
             async with message.channel.typing():
-                reply = await self.think(message.author, message.channel, text, spoken, self.tools_for(message.guild, message.author))
+                reply = await self.think(message.author, message.channel, text, spoken,
+                                         self.tools_for(message.guild, message.author, message.channel))
         except Unreachable as e:
             log.warning("Chat is down: %s", e)
             await message.reply("My personality core isn't responding. `!status` says why. Polls still work without it.")
@@ -744,6 +794,33 @@ class Glados(commands.Bot):
             await message.reply(part)
         if spoken:
             await self.speak(call, reply)
+
+    async def sort_message(self, message, text, link="", asked=False):
+        """File what someone dropped in the inbox. Without `asked`, small talk gets no answer."""
+        try:
+            async with message.channel.typing():
+                things = await self.inbox.sort(text)
+                if things is None:     # not something to file: this person needs an answer
+                    await self.answer(message, text)
+                    return
+                lines = await self.inbox.handle(things, text, link, (Problem, aiohttp.ClientError, TimeoutError, ValueError, KeyError))
+        except Unreachable as e:
+            log.warning("Chat is down: %s", e)
+            await message.reply("My personality core isn't responding, so this wasn't filed. Send it again later.")
+            return
+        if not lines:
+            if asked:
+                await message.reply("There is nothing in that worth filing.")
+            return
+        reply = "\n".join(line for line, _ in lines)
+        for part in chunks(reply):
+            await message.reply(part)
+        # So that "the one from 2021" makes sense to her as an answer.
+        self.history[message.channel.id].append({"role": "user", "content": f"{message.author.display_name}: {text[:1000]}"})
+        self.history[message.channel.id].append({"role": "assistant", "content": reply})
+        for _, key in lines:
+            if key:
+                self.inbox.follow(message.reply, key)
 
     async def speak(self, call, text):
         try:
@@ -792,6 +869,9 @@ class Glados(commands.Bot):
             if isinstance(reference, discord.Message) and reference.author != self.user and reference.content:
                 text = f"{text}{REPLYING}{reference.author.display_name}: {reference.clean_content[:500]})"
             await self.answer(message, text or "Hello.")
+            return
+        if message.guild and message.content.strip() and self.is_inbox(message.channel) and self.may_use_todos(message.author):
+            await self.sort_message(message, message.clean_content, message.jump_url)
             return
         if message.guild:
             meme = self.memes(message.guild).triggered(message.content)
@@ -1044,6 +1124,18 @@ class Commands(commands.Cog):
 
     # The rest
 
+    @commands.command(aliases=["organiza", "guarda"], brief="`!sort <text>`, or `!sort` as a reply to a message")
+    async def sort(self, ctx, *, text=""):
+        if not self.bot.may_use_todos(ctx.author):
+            raise Problem("My filing system is not for you.")
+        source, reference = ctx.message, ctx.message.reference and ctx.message.reference.resolved
+        if isinstance(reference, discord.Message):
+            source = reference
+            text = "\n".join(t for t in (text, reference.clean_content) if t)
+        if not text.strip():
+            raise commands.UserInputError
+        await self.bot.sort_message(ctx.message, text, source.jump_url, asked=True)
+
     @commands.command(brief="`!brat [style] [#background] [#text] <text>`")
     async def brat(self, ctx, *, words):
         style, colors, text = brat.parse(words)
@@ -1084,6 +1176,13 @@ class Commands(commands.Cog):
         elif what == "minecraft" and value:
             state["minecraft_channel_id"] = None
             done = "No more Minecraft news."
+        elif what == "inbox" and value:
+            # What is written there ends up in the owner's lists and on their server.
+            if not self.bot.may_use_todos(ctx.author):
+                raise Problem("Only the people in `TODO_USERS` can choose the inbox.")
+            channel = None if value.lower() in OFF else self.bot.channel_named(ctx.guild, value, ctx.author)
+            state["inbox_channel_id"] = channel and channel.id
+            done = f"I file what you write in #{channel.name} now." if channel else "No more inbox."
         elif what in ("weekly", "alarms") and value.lower() in ON | OFF:
             on = value.lower() in ON
             if what == "weekly" and on and not state.get("poll_channel_id"):

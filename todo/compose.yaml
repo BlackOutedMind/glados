@@ -13,6 +13,7 @@ services:
       HA_URL: ${HA_URL:-http://192.168.1.110:8123}
       HA_TOKEN: ${HA_TOKEN:?Set HA_TOKEN in todo/.env, a long-lived access token from Home Assistant}
       TODO_DEFAULT_CATEGORY: ${TODO_DEFAULT_CATEGORY:-Home}
+      ORCHESTRATOR_URL: ${ORCHESTRATOR_URL-http://192.168.1.110:11434}      # picks a task's list; empty: always the default one
       JELLYFIN_KEY: ${JELLYFIN_KEY:-}      # for shows on the Fire TV, see README.md
       JELLYFIN_URL: ${JELLYFIN_URL:-http://192.168.1.140:8096}
       FIRE_TV: ${FIRE_TV:-}

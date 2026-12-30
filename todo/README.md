@@ -2,7 +2,7 @@
 
 Also her reminders, your Google Calendar, and more, see below. Your tasks are in Home Assistant's to-do lists, one list per category: Home, Work, Projects, Errands. You can edit them in its app and dashboards, and by voice (`homeassistant/README.md`). `server.py` is a small service that lets Open WebUI and the Discord bot use the same lists.
 
-A task without a category goes to Home. If you name a category that doesn't exist, she makes a new list for it. Finished tasks stay in their list, ticked off.
+If you don't name a category, her model picks the list that fits: one you have, or Home, Work, Shopping, Errands, Health or Projects, which is made when it is first needed. If the model can't be reached (`ORCHESTRATOR_URL`), the task goes to Home. If you name a category that doesn't exist, she makes a new list for it. Finished tasks stay in their list, ticked off.
 
 ## Install
 
@@ -42,6 +42,10 @@ docker compose run --rm -v /srv/glados/todo:/old:ro todo python server.py import
 ```
 
 This doesn't change the file, so keep it as a backup. Finished tasks aren't copied. Running it twice adds nothing twice, except tasks you finished in between.
+
+## Useful info
+
+"Save this: the air filter is size 20x25" keeps it in the list **Useful info** in Home Assistant, with the full text as the item's description. "What size is the air filter?" finds it again. It isn't read out with your tasks. Delete an item in Home Assistant, or with "remove the air filter from Useful info".
 
 ## Shows on the Fire TV
 

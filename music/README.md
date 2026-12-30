@@ -58,8 +58,25 @@ A Spotify login [lasts 180 days](https://developer.spotify.com/documentation/web
 
 `POST /radio {query, avoid}` picks a random song from the library for a Discord call, of one artist or album if `query` names it. `avoid` lists the `id`s of the latest songs.
 
+`POST /fetch {title, artist, kind}` starts getting a song or album for the library and answers `{ok, message, id}`. `POST /fetched {id}` says how it goes: `{state, message}`, with `working`, `done`, `failed` or, after a restart, `unknown`.
+
 Links to files can't be guessed and stop working 12 hours after they were last used.
 
 Other settings: `PUBLIC_URL` (`http://192.168.1.140:8780`), `LIBRARY_READ_TAGS`, `LIBRARY_RESCAN_HOURS`, `TEMP_MAX_DAYS`, `MUSIC_MAX_MINUTES` (15), `DOWNLOAD_SEARCH_SUFFIX`, `FILE_LINK_HOURS`, `PHONE_DEVICE_NAMES`, `PHONE_DEVICE_TYPES`, `PHONE_RESUME`, `AVR_WAKE_SECONDS` (25), `VOLUME_MAX` (60), `VOLUME_JUMP` (20), `VOLUME_STEP` (5), `MUSIC_UID` and `MUSIC_GID` (1000).
 
 **Clearing the queue on Spotify:** its API can't do that. So the service starts the current song again from where it is, which drops the album or playlist around it, and skips songs that were queued by hand one by one. The receiver is muted for those few seconds.
+
+## Downloads for the library
+
+"Download Creep by Radiohead" or "get the album Discovery" puts it in the library for good, through [slskd](https://github.com/slskd/slskd). This is separate from the YouTube downloads for calls, which are deleted after a week. Add to `.env`, then `docker compose up -d --build`:
+
+```bash
+SLSKD_URL=http://<host>:5030
+SLSKD_KEY=<an API key of slskd>
+```
+
+- Make the key in `slskd.yml`, under `web: authentication: api_keys:`, with a name of your choice, a `key` of at least 16 characters and `role: readwrite`, then restart slskd.
+- slskd's folder for finished downloads has to be inside `MUSIC_FOLDER`, or the songs arrive where she doesn't look. This service never writes to the library itself.
+- She takes FLAC or at least 256 kbit/s if there is any, and leaves live versions, covers and remixes alone unless you ask for one. If someone doesn't send, she tries up to three others.
+- What is in the library already isn't downloaded again. She never downloads everything by an artist.
+- A restart of this service forgets what it was waiting for. slskd still finishes it, and the next look through the library finds it.

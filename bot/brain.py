@@ -18,6 +18,10 @@ class Unreachable(Exception):
     pass
 
 
+class NeedsAnswer(Exception):
+    """The orchestrator won't have this message sorted, because the person may be in danger."""
+
+
 def tool(name, description, required=(), /, **properties):
     return {"type": "function", "function": {
         "name": name, "description": description,
@@ -75,7 +79,7 @@ MINECRAFT_TOOL = tool("minecraft_status", "Ask how the Minecraft server and its 
 # The owner's own todo list, servers, receiver, computers and consoles, and the weather at their home, only for the people in TODO_USERS.
 # Same names as in todo/server.py.
 _ITEM = "A few words of the task, as they said them"
-_CATEGORY = "Leave out unless they named one, such as Home, Work, Projects or Errands"
+_CATEGORY = "Leave out unless they named one, such as Home, Work, Projects or Errands. The right one is chosen without it"
 TODO_TOOLS = [
     tool("add_todo", "Add one task to their todo list. For 'add laundry to my list' or 'bota leite na minha lista'. "
          "Once per task.", ["item"], item=text("The task in their own words"), category=text(_CATEGORY)),
@@ -84,6 +88,11 @@ TODO_TOOLS = [
          ["item"], item=text(_ITEM), category=text(_CATEGORY)),
     tool("remove_todo", "Delete a task that won't be done from their list. For 'delete the dentist from my list'.",
          ["item"], item=text(_ITEM), category=text(_CATEGORY)),
+    tool("save_info", "Keep something worth knowing that isn't a task. For 'save this: the filter is size 20x25', 'keep this link' or "
+         "'guarda essa informação'.", ["about", "text"], about=text("What it is, in a few words, such as Size of the air filter"),
+         text=text("All of it in their own words, with every link and number")),
+    tool("find_info", "Read what they saved as useful info. For 'what size is the air filter?' or 'what was that link about backups?'.",
+         about=text("A few words of it. Leave out for everything")),
     tool("set_reminder", "Set a reminder for them. For 'remind me to call mom at 5', 'remind me about the oven in 20 minutes' or 'me lembra "
          "de pagar a conta amanhã às 9'. It is sent to them in private and said out loud at their home.",
          ["about"], about=text("What to do, without the time, such as call mom"),
@@ -150,6 +159,10 @@ HOME_TOOLS = [
     tool("set_volume", "Change the volume of the receiver at their home. For 'volume 30', 'louder' or 'mute it'. If it asks whether they "
          "are sure and they say yes, call it again with the same number.", level=number("The number they said"),
          change=text("For louder, quieter, mute and unmute. Leave out when they said a number", enum=["up", "down", "mute", "unmute"])),
+    tool("fetch_music", "Download a song or an album to the music library on their server, for keeps. For 'download Creep by Radiohead', "
+         "'get the album Discovery' or 'baixa essa música'. Not for playing something.", ["title"],
+         title=text("Only the title of the song or album"), artist=text("Leave out only if you don't know it"),
+         kind=text("album only if they said album", enum=["song", "album"])),
     tool("request_media", "Request a movie or show that isn't in their library yet, so that it gets downloaded. For 'request Severance', "
          "'download season 2 of Fargo' or 'pede o filme Duna'. Also tells whether it is already there or requested. If it asks which one, "
          "name them all its options with the years, and call it again with their answer. Tell them the title and year it returns.", ["title"],
@@ -161,6 +174,7 @@ HOME_TOOLS = [
          "the whole house.", ["request"],
          request=text("Everything they want done, in one full English sentence with the lights or rooms they named")),
 ]
+INBOX_TOOLS = [t for t in HOME_TOOLS if t["function"]["name"] in ("request_media", "fetch_music")]   # also in the inbox channel
 # For everyone else: any city, but not the owner's home.
 CITY_WEATHER_TOOL = tool("get_weather", "Read the weather in a city now and the forecast for the coming days. For 'what's the weather in "
                          "London?' or 'vai chover em Lisboa?'. If they named no city, ask which.", ["place"],
@@ -207,18 +221,33 @@ class Brain:
         self.http, self.url, self.prompt = http, url.rstrip("/"), prompt
         self.model, self.num_ctx, self.timeout, self.think = model, num_ctx, timeout, think
 
-    async def _chat(self, messages, **more):
+    async def _chat(self, messages, sorting=False, **more):
         body = {"model": self.model, "messages": messages, "stream": False, "think": self.think,
                 "options": {"temperature": 0.3, "top_p": 0.95, "top_k": 64, "num_ctx": self.num_ctx}, **more}
         try:
-            async with self.http.post(self.url + "/api/chat", json=body,
+            async with self.http.post(self.url + "/api/chat", json=body, headers={"X-GLaDOS-Sorting": "1"} if sorting else {},
                                       timeout=aiohttp.ClientTimeout(total=self.timeout)) as r:
                 answer = await r.json(content_type=None)
+                if r.status == 409 and sorting:
+                    raise NeedsAnswer
                 if r.status != 200:
                     raise Unreachable(answer.get("error") if isinstance(answer, dict) else r.status)
                 return answer["message"]
         except (aiohttp.ClientError, TimeoutError, ValueError, KeyError) as e:
             raise Unreachable(str(e) or type(e).__name__) from e
+
+    async def sort(self, messages, schema, read):
+        """What `read` makes of an answer in this schema, or None if the person needs an answer instead."""
+        for temperature in (0, 0.4):   # the same question at 0 would only give the same nonsense
+            try:
+                message = await self._chat(messages, sorting=True, format=schema, options={
+                    "temperature": temperature, "num_ctx": self.num_ctx, "num_predict": 900})
+                return read(message.get("content"))
+            except NeedsAnswer:
+                return None
+            except ValueError as e:
+                log.warning("Can't read how she sorted a message: %s", e)
+        raise Unreachable("the model's answer made no sense")
 
     async def plain(self, instructions, facts):
         """One line in her words about something that happened, without tools or history."""

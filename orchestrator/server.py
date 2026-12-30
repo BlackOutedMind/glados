@@ -317,7 +317,11 @@ class Orchestrator:
                     body = self.persona.apply(path, body, voice_on=bool(self.tts_addresses()))
             elif asked in self.exact or request.headers.get("X-AI-Exact-Model") == "1" or "embed" in path:
                 exact = asked
-            if path in CHAT_PATHS and not exact:
+            sorting = path == "/api/chat" and body.get("format") and request.headers.get("X-GLaDOS-Sorting") == "1"
+            if sorting and not exact and care.in_crisis(body):
+                log.info("crisis: not sorted")
+                return web.json_response({"error": "crisis"}, status=409)
+            if path in CHAT_PATHS and not exact and not sorting:
                 body, found = care.guard(path, body, self.persona.read)
                 if found:
                     log.info("%s: answered without her personality", found)

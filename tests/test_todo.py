@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import unittest.mock
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -98,6 +99,46 @@ class TodoList(Base):
         self.assertEqual(self.list.list("done"), "Done: Fix the NAS")
         self.list.remove("fix the nas")
         self.assertEqual(self.list.list("done"), "Nothing under done.")
+
+    def test_the_model_picks_the_category(self):
+        asked = []
+
+        class Sorter:
+            def pick(self, task, existing, default):
+                asked.append((task, existing, default))
+                return "Shopping"
+
+        self.list.sorter = Sorter()
+        self.list.save_info("Cabin", "code 1234")
+        self.assertEqual(self.list.add("Milk"), 'Added "Milk" under Shopping.')
+        self.assertEqual(asked, [("Milk", ["Home", "Work"], "Home")])   # not Useful info
+        self.assertEqual(self.list.add("milk"), '"milk" is already on the list under Shopping.')
+        self.assertEqual(self.list.add("Boss", "Work"), 'Added "Boss" under Work.')
+        self.assertEqual(len(asked), 1)
+
+    def test_sorter(self):
+        sorter = todo.categories.Sorter("http://127.0.0.1:9")
+        self.assertEqual(sorter.pick("Milk", ["Casa"], "Home"), "Home")   # the model can't be reached
+        self.assertEqual(todo.categories.choices(["Shopping List", "Garden"], "Home", ("Home", "Shopping")), ["Shopping List", "Garden", "Home"])
+        for answer, wanted in (('{"list": "Shopping"}', "Shopping"), ('{"list": "Nonsense"}', "Home"), ("I refuse", "Home")):
+            reply = unittest.mock.MagicMock()
+            reply.__enter__.return_value.read.return_value = json.dumps({"message": {"content": answer}}).encode()
+            with unittest.mock.patch.object(todo.categories.urllib.request, "urlopen", return_value=reply) as opened:
+                self.assertEqual(sorter.pick("Milk", ["Home"], "Home"), wanted)
+            self.assertEqual(opened.call_args[0][0].get_header("X-glados-sorting"), "1")
+
+    def test_useful_info(self):
+        self.assertEqual(self.list.find_info(), "Nothing was saved.")
+        self.assertEqual(self.list.save_info("Air filter size", "it is 20x25x1\nhttps://x/1"), 'Saved "Air filter size" under Useful info.')
+        self.list.save_info("Cabin code", "1234")
+        self.assertEqual(self.list.list(), "The todo list is empty.")
+        self.assertIn("Air filter size: it is 20x25x1 https://x/1", self.list.find_info("what size is the filter"))
+        self.assertNotIn("Cabin", self.list.find_info("filter"))
+        self.assertEqual(self.list.find_info("boat"), "Nothing about boat was saved.")
+        with self.assertRaises(todo.Problem):
+            self.list.remove("cabin code")
+        self.list.remove("cabin code", "Useful info")
+        self.assertIn("Nothing", self.list.find_info("cabin"))
 
     def test_asks_when_unclear(self):
         for item, category in (("Call mum", "Home"), ("Call the bank", "Home"), ("Call", "Work")):
