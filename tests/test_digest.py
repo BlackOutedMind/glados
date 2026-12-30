@@ -91,10 +91,12 @@ class DigestTest(unittest.TestCase):
         fake.put("me@x", "Suicide Squad", at(29, 20), at(29, 22), location="Cinema 1")
         fake.put("family@x", "Trip", {"date": "2026-12-28"}, {"date": "2026-12-31"})
         fake.put("me@x", "Tomorrow", at(30, 9), at(30, 10))
+        fake.put("me@x", "Break", at(28, 8), at(31, 9))
         made = self.make()
-        self.assertEqual(self.lines("Today", made), ["all day for 3 days: Trip (Family)", "8 PM to 10 PM: Suicide Squad, at Cinema 1"])
+        self.assertEqual(self.lines("Today", made), ["all day for 3 days: Trip (Family)", "until Thursday, December 31 at 9 AM: Break",
+                                                    "8 PM to 10 PM: Suicide Squad, at Cinema 1"])
         facts = made.build()["facts"]
-        self.assertIn("Events today: 2.", facts)
+        self.assertIn("Events today: 3.", facts)
         self.assertNotIn("Squad", facts)     # a title must not reach orchestrator/care.py
         fake.expired, self.todos.calendar.google.access = True, None
         self.assertIn("login for Google Calendar has expired", self.lines("Today", made)[0])
@@ -164,11 +166,13 @@ class DigestTest(unittest.TestCase):
         self.reports.take({"host": "files", "updates": None, "containers": [
             container("web", health="healthy"), container("db"), container("sick", health="unhealthy"), container("loop", "restarting", restarts=4000),
             container("vpn-user", "created", created=NOW.timestamp() - 9e6), container("dead", "exited", exit=137, oom=True, finished=hour),
-            container("old", "exited", finished=5), container("shaky", restarts=5), container("ignored", "exited", finished=hour)]})
+            container("old", "exited", finished=5), container("shaky", restarts=5),
+            container("flap", restarts=4120, started=NOW.timestamp() - 20), container("told", "exited", exit=143, finished=NOW.timestamp() - 4 * 86400), container("ignored", "exited", finished=hour)]})
         self.assertEqual(self.lines("Containers", restarts={"files": {"shaky": 2}}), [
-            "⚠️ files: dead is stopped for 1 hour, out of memory", "⚠️ files: loop keeps crashing and restarting",
+            "⚠️ files: flap keeps crashing and restarting", "⚠️ files: loop keeps crashing and restarting",
             "⚠️ files: shaky runs again, after 3 crashes since yesterday", "⚠️ files: sick runs, but its health check fails",
             "⚠️ files: vpn-user was created but never started",
+            "⚠️ files, stopped since yesterday: dead (1 hour ago, out of memory)", "files, stopped earlier: told (4 days ago)",
             "files, 2 fine. healthy: web; running, no health check: db. 1 old one stopped for over a week."])
         self.reports.hosts["files"]["at"] -= 3 * 86400
         self.assertEqual(self.lines("Containers"), ["⚠️ files: no report for 3 days, so its state is unknown."])

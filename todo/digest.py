@@ -25,6 +25,7 @@ LATE = datetime.timedelta(hours=4)     # after that, the morning is over and the
 AGAIN_SECONDS = 120
 SILENT = 3600                          # seconds without a report after which a machine's is too old
 STOPPED_DAYS = 7                       # a container that was stopped for longer is only counted
+CRASHES, SHORT = 5, 900                # restarted this often, and up for less than these seconds: it is still crashing
 CPU, CPU_JUMP = 80, 30                 # a spike is this full, and this many points above the usual
 MEMORY, MEMORY_JUMP = 90, 10
 MOST_MEDIA = 12
@@ -34,7 +35,8 @@ STORAGE = 'max by (id) (pve_disk_{}_bytes{{id=~"storage/.*"}}{})'
 CPU_OF = {"server": '100 * (1 - avg by (instance, server) (rate(node_cpu_seconds_total{mode="idle"}[5m])))',
           "guest": '100 * max by (id) (avg_over_time(pve_cpu_usage_ratio{id!~"node/.*"}[5m]))'}
 MEMORY_OF = {"server": "100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)",
-             "guest": '100 * max by (id) (pve_memory_usage_bytes{id!~"node/.*"} / (pve_memory_size_bytes{id!~"node/.*"} > 0))'}
+             # Not of virtual machines (qemu): Proxmox counts their file cache too, so they always look full.
+             "guest": '100 * max by (id) (pve_memory_usage_bytes{id=~"lxc/.*"} / (pve_memory_size_bytes{id=~"lxc/.*"} > 0))'}
 HEALTH = ("passed", "self_test_passed", "temperature_celsius", "wear_ratio", "replaced_sectors", "pending_sectors", "uncorrected_errors")
 COUNTED = {"replaced_sectors": "replaced sectors", "pending_sectors": "unreadable sectors", "uncorrected_errors": "uncorrected errors"}
 
@@ -71,7 +73,7 @@ class Reports:
             if containers is not None:
                 containers = [{"name": str(c["name"])[:80], "id": str(c["id"]), "state": str(c["state"])[:20], "health": str(c.get("health") or "")[:20],
                                "exit": int(c.get("exit") or 0), "oom": bool(c.get("oom")), "restarts": int(c.get("restarts") or 0),
-                               "wanted": bool(c.get("wanted")), **{k: int(c.get(k) or 0) for k in ("finished", "created")}} for c in containers]
+                               "wanted": bool(c.get("wanted")), **{k: int(c.get(k) or 0) for k in ("started", "finished", "created")}} for c in containers]
             if updates is not None:
                 updates = {"count": None if updates.get("count") is None else int(updates["count"]), "security": int(updates.get("security") or 0),
                            "names": [str(n)[:60] for n in updates.get("names") or []][:20], "checked": int(updates.get("checked") or 0),
@@ -146,7 +148,12 @@ class Digest:
         except gcal.SignInNeeded:
             return [self.warn("The login for Google Calendar has expired. Run todo/google_login.py again.")]
         self.events = len(events)
-        return [f"{self.todos.calendar.time_of(e)}: {e['text']}" + (f", at {e['place']}" if e["place"] else "")
+        def time_of(event):
+            if event["start"].date() < now.date() and not event["all_day"]:
+                return f"until {when.say(event['end'], now).removeprefix('today at ')}"
+            return self.todos.calendar.time_of(event)
+
+        return [f"{time_of(e)}: {e['text']}" + (f", at {e['place']}" if e["place"] else "")
                 + ("" if e["calendar"]["primary"] else f" ({e['calendar']['name']})") for e in events] or ["Nothing in the calendar."]
 
     def weather(self):
@@ -171,7 +178,9 @@ class Digest:
             return found.get(name) or []
 
         bad = ("Critical", "Other alerts", "Down", "Not answering", "ZFS")
-        lines = [self.warn(s) if s.startswith(bad) else s for s in [*self.servers.about_alerts(alerts), *self.servers.about_services(found, got)]]
+        said = [*self.servers.about_alerts(alerts), *self.servers.about_services(found, got)]
+        # The machines report their containers themselves.
+        lines = [self.warn(s) if s.startswith(bad) else s for s in said if not s.startswith('The "docker" statistics')]
         memory = [f"{machine(labels)} {value:.0f}%" for labels, value in got("memory", "the memory")]
         if memory:
             lines.append(f"Memory in use now: {several(memory)}.")
@@ -303,7 +312,7 @@ class Digest:
         for host, report in recent:
             if report["containers"] is None:
                 continue
-            groups, bad, stopped = {"healthy": [], "running": []}, [], 0
+            groups, bad, new, earlier, stopped = {"healthy": [], "running": []}, [], [], [], 0
             for c in sorted(report["containers"], key=lambda c: c["name"].casefold()):
                 if not self.known(c["name"]):
                     continue
@@ -311,8 +320,11 @@ class Digest:
                 old = restarts.get(host, {}).get(c["id"], c["restarts"])
                 again = c["restarts"] - old if c["restarts"] >= old else c["restarts"]
                 since = c["finished"] or c["created"]
-                if state == "restarting":
-                    bad.append(f"{name} keeps crashing and restarting")
+                known = c["id"] in restarts.get(host, {})
+                # Between two crashes it runs for a moment.
+                loops = state == "running" and now - c.get("started", 0) < SHORT and (again if known else c["restarts"]) >= CRASHES
+                if state == "restarting" or loops:
+                    bad.append(f"{name} keeps crashing and restarting" + (f", {again} times since yesterday" if again else ""))
                 elif state == "running" and c["health"] == "unhealthy":
                     bad.append(f"{name} runs, but its health check fails")
                 elif state == "running":
@@ -323,11 +335,16 @@ class Digest:
                 elif state == "created" and c["wanted"]:
                     bad.append(f"{name} was created but never started")
                 elif now - since < STOPPED_DAYS * 86400:
-                    why = ", out of memory" if c["oom"] else f", exit code {c['exit']}" if c["exit"] else ""
-                    bad.append(f"{name} is {'paused' if state == 'paused' else 'stopped'} for {ago(now - since)}{why}")
+                    # 137 and 143 only say that it was told to stop.
+                    why = ", out of memory" if c["oom"] else f", exit code {c['exit']}" if c["exit"] not in (0, 137, 143) else ""
+                    (new if now - since < 86400 else earlier).append(f"{name} ({ago(now - since)} ago{why})")
                 else:
                     stopped += 1
             lines += [self.warn(f"{host}: {b}") for b in bad]
+            if new:
+                lines.append(self.warn(f"{host}, stopped since yesterday: {', '.join(new)}"))
+            if earlier:
+                lines.append(f"{host}, stopped earlier: {', '.join(earlier)}")
             fine = [f"{text}: {', '.join(groups[key])}" for key, text in (("healthy", "healthy"), ("running", "running, no health check")) if groups[key]]
             lines.append(f"{host}, {sum(map(len, groups.values()))} fine. " + "; ".join(fine)
                          + (f". {count(stopped, 'old one')} stopped for over a week" if stopped else "") + ".")
