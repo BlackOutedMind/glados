@@ -3,7 +3,7 @@
 # "base_model" is a model id exactly as Open WebUI lists it. Where that model
 # runs (desktop, Tesla P4, or the orchestrator in front of both) is Open WebUI's
 # own connection setting, so nothing here names a host. If the connection has a
-# prefix id, include it: "prefix.gemma4:e4b-it-qat".
+# prefix id, include it: "prefix.hf.co/llmfan46/gemma-4-E4B-it-ultra-uncensored-heretic-GGUF:Q4_K_M".
 
 # What you pick in Open WebUI. It chooses one of the two models below.
 [router]
@@ -28,11 +28,11 @@ code_pattern = '''(?x)
 id = "glados-chat"
 name = "GLaDOS (chat)"
 description = "GLaDOS, spoken style, for everything except code."
-base_model = "gemma4:e4b-it-qat"
+base_model = "hf.co/llmfan46/gemma-4-E4B-it-ultra-uncensored-heretic-GGUF:Q4_K_M"
 prompt = ["persona/glados.md", "persona/capabilities.md"]   # joined in order
 
 [chat.params]
-temperature = 0.3   # at 1.0 she often said a task was added without calling the tool
+temperature = 0.4   # at 1.0 she often said a task was added without calling the tool
 top_p = 0.95
 top_k = 64
 num_ctx = 8192

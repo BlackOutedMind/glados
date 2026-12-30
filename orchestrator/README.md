@@ -28,6 +28,7 @@ python3 benchmark.py http://localhost:11434
 - **Speech** is made sentence by sentence, and a long first sentence in parts between its commas, so Home Assistant starts playing a long answer while she is still thinking of the rest. Each sentence goes to the first machine in `VOICE_NODES` whose voice answers. If that takes longer than 3 seconds plus 1 for every 20 letters, the next machine gets the sentence too and the first to finish is used. The slow one then comes last for a minute. A machine that stops halfway is replaced for the rest. When you call her again before Home Assistant has all of her last answer, the new answer goes first. With none, callers get status 503 with `X-Voice-Offline: 1`, and Home Assistant gets an error. Never silence: Home Assistant keeps every sound and would play the silence again for the same sentence.
 - **The log** (`docker compose logs orchestrator`) shows how long each step took: hearing, reading the question, writing the answer, and each spoken sentence. These lines have numbers only, not what was said.
 - **Models:** `glados` adds her personality to the shared model. Names in `EXACT_MODELS` are used as they are. Any other name gets the shared model, so one caller can't push another's model out of GPU memory. The header `X-AI-Exact-Model: 1` overrides that.
+- **Safety:** the shared model is uncensored and gets some dangerous questions wrong, whatever her prompt says. `care.py` recognizes two kinds of messages by their words, in English and Portuguese, for every caller of the shared model. If somebody may want to hurt themselves, `persona/crisis.md` replaces her personality for that message and the next two. For poison, medicine, gas and electricity, `persona/danger.md` does. The log says when it happened, not what was said. It can't catch everything, so don't rely on her for safety.
 - **A new `LLM_MODEL`** is downloaded by each machine while the old one keeps answering.
 - **Written-out tool calls:** Gemma sometimes writes `add_todo{item: "milk"}` as text and then claims it's done. On `/api/chat` this is turned into a real tool call. If the call was already made, only the text is removed, so nothing runs twice.
 - **Memory:** a caller's `keep_alive` is ignored. `OLLAMA_KEEP_ALIVE` in `node/.env` decides how long a model stays loaded.
@@ -45,7 +46,7 @@ In `.env` beside `compose.yaml`:
 | `LLM_NODES` | all of `NODES` | Order for chat. Set it if `NODES` has a machine that only speaks, such as a [phone](../phone/README.md) |
 | `VOICE_NODES` | `desktop,tesla` | Order for speech |
 | `HOME_HEARING` | `parakeet` | Speech-to-text for Home Assistant. `whisper` goes back to the one that Discord and Open WebUI always use |
-| `LLM_MODEL` | `gemma4:e4b-it-qat` | The shared model |
+| `LLM_MODEL` | `hf.co/llmfan46/gemma-4-E4B-it-ultra-uncensored-heretic-GGUF:Q4_K_M` | The shared model |
 | `EXACT_MODELS` | `k2-horizon:7b` | Other models that may be asked for by name |
 | `LLM_NUM_CTX` | `12288` | Context size for the shared model. Set the same in `node/.env`. In long talks the oldest turns are left out, so that there is always room for an answer |
 | `EXACT_NUM_CTX` | `8192` | Context size for `EXACT_MODELS` |

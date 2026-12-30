@@ -4,7 +4,7 @@ You pick **GLaDOS** in Open WebUI. Its router sends the chat to one of two model
 
 | Model | Runs on | Prompt | Used for |
 | --- | --- | --- | --- |
-| `glados-chat` | Gemma 4 E4B | `persona/glados.md` | everything else |
+| `glados-chat` | Gemma 4 E4B, uncensored | `persona/glados.md` | everything else |
 | `glados-code` | K2-Horizon 7B | `persona/glados-coding.md` | chats that match `code_pattern` in `chat.toml` |
 
 `persona/capabilities.md` is added to both. It gives her the date and time, and stops her claiming she did something she has no tool for.

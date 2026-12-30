@@ -38,7 +38,7 @@ class Node:
         self.name = env("NODE_NAME", socket.gethostname())
         self.ollama = env("OLLAMA_URL", "http://ollama:11434").rstrip("/")
         self.orchestrator = env("ORCHESTRATOR_URL", "").rstrip("/")
-        self.wanted = env("LLM_MODEL", "gemma4:e4b-it-qat")  # until the orchestrator says otherwise
+        self.wanted = env("LLM_MODEL", "hf.co/llmfan46/gemma-4-E4B-it-ultra-uncensored-heretic-GGUF:Q4_K_M")  # until the orchestrator says otherwise
         self.num_ctx = int(env("LLM_NUM_CTX", "12288"))
         self.warmup = env("WARMUP", "1") == "1"
         self.busy_file = Path(env("BUSY_FILE", "/run/ai-node/busy"))

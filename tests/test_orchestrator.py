@@ -322,7 +322,7 @@ class FakeOllama:
 
 class Chat(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.ollama = FakeOllama(["gemma4:e4b-it-qat", "k2-horizon:7b"])
+        self.ollama = FakeOllama(["hf.co/llmfan46/gemma-4-E4B-it-ultra-uncensored-heretic-GGUF:Q4_K_M", "k2-horizon:7b"])
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.busy_file = Path(self.folder.name) / "busy"
@@ -386,7 +386,7 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         r = await self.client.post("/api/chat", json={"model": "glados", "messages": hello, "options": {"num_ctx": 99}, "keep_alive": -1})
         self.assertEqual((r.status, r.headers["X-AI-Node"]), (200, "tesla"))
         sent = self.ollama.requests[-1]
-        self.assertEqual(sent["model"], "gemma4:e4b-it-qat")
+        self.assertEqual(sent["model"], "hf.co/llmfan46/gemma-4-E4B-it-ultra-uncensored-heretic-GGUF:Q4_K_M")
         self.assertEqual(sent["options"]["num_ctx"], 12288)
         self.assertNotIn("keep_alive", sent)
         self.assertIs(sent["think"], False)
@@ -395,7 +395,7 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(sent["messages"][0]["content"].endswith("Lights: kitchen."))
         self.assertIn(persona.VOICE_OFF_NOTE, sent["messages"][0]["content"])
 
-        await self.client.post("/api/chat", json={"model": "gemma4:e4b-it-qat", "messages": hello})
+        await self.client.post("/api/chat", json={"model": "hf.co/llmfan46/gemma-4-E4B-it-ultra-uncensored-heretic-GGUF:Q4_K_M", "messages": hello})
         self.assertEqual(self.ollama.requests[-1]["messages"], hello)
 
     async def test_asks_her_for_the_arguments(self):
@@ -436,11 +436,11 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(orchestrator.forget(long[:3], None, 8192), long[:3])
 
     async def test_models(self):
-        for asked, used in {"something-else": "gemma4:e4b-it-qat", "k2-horizon:7b": "k2-horizon:7b"}.items():
+        for asked, used in {"something-else": "hf.co/llmfan46/gemma-4-E4B-it-ultra-uncensored-heretic-GGUF:Q4_K_M", "k2-horizon:7b": "k2-horizon:7b"}.items():
             await self.client.post("/v1/chat/completions", json={"model": asked, "messages": []})
             self.assertEqual(self.ollama.requests[-1]["model"], used)
         listed = [m["name"] for m in (await (await self.client.get("/api/tags")).json())["models"]]
-        self.assertEqual(listed, ["glados:latest", "gemma4:e4b-it-qat", "k2-horizon:7b"])
+        self.assertEqual(listed, ["glados:latest", "hf.co/llmfan46/gemma-4-E4B-it-ultra-uncensored-heretic-GGUF:Q4_K_M", "k2-horizon:7b"])
 
     async def test_nobody_can_delete_models(self):
         for client in (self.client, self.node_client):
@@ -469,7 +469,7 @@ class Chat(unittest.IsolatedAsyncioTestCase):
 
 
     async def test_loads_early_only_when_nobody_is_disturbed(self):
-        model, now = "gemma4:e4b-it-qat", datetime.datetime(2026, 12, 25, 20, 55)
+        model, now = "hf.co/llmfan46/gemma-4-E4B-it-ultra-uncensored-heretic-GGUF:Q4_K_M", datetime.datetime(2026, 12, 25, 20, 55)
         await self.until(lambda: self.ollama.loaded == [model] and not self.o.nodes["tesla"].status["switching_to"])
         self.o.llm_order = ["tesla"]
         self.o.habits.due = lambda _: False
@@ -504,7 +504,7 @@ class Chat(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(await loaded())
         await asyncio.sleep(0.3)
         self.assertEqual(self.ollama.loaded, ["k2-horizon:7b"])      # asking loads nothing
-        self.ollama.loaded = ["gemma4:e4b-it-qat"]
+        self.ollama.loaded = ["hf.co/llmfan46/gemma-4-E4B-it-ultra-uncensored-heretic-GGUF:Q4_K_M"]
         await self.until(lambda: tesla.ready)
         self.busy_file.write_text("gaming")
         await self.until(lambda: not tesla.free)

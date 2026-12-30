@@ -20,6 +20,7 @@ import aiohttp
 from aiohttp import web
 from wyoming.server import AsyncServer
 
+import care
 import speech
 import toolcalls
 from habits import Habits
@@ -107,7 +108,7 @@ class Orchestrator:
         unknown = {*self.llm_order, *self.voice_order} - self.nodes.keys()
         if unknown:
             raise ValueError(f"Not in NODES: {', '.join(sorted(unknown))}")
-        self.model = get("LLM_MODEL", "gemma4:e4b-it-qat")
+        self.model = get("LLM_MODEL", "hf.co/llmfan46/gemma-4-E4B-it-ultra-uncensored-heretic-GGUF:Q4_K_M")
         self.exact = set(names(get("EXACT_MODELS", "k2-horizon:7b")))
         self.num_ctx = int(get("LLM_NUM_CTX", "12288"))
         self.exact_num_ctx = int(get("EXACT_NUM_CTX", "8192"))
@@ -316,6 +317,10 @@ class Orchestrator:
                     body = self.persona.apply(path, body, voice_on=bool(self.tts_addresses()))
             elif asked in self.exact or request.headers.get("X-AI-Exact-Model") == "1" or "embed" in path:
                 exact = asked
+            if path in CHAT_PATHS and not exact:
+                body, found = care.guard(path, body, self.persona.read)
+                if found:
+                    log.info("%s: answered without her personality", found)
             if self.preload and not exact and path in CHAT_PATHS and asked not in self.not_a_person \
                     and (body.get("messages") or body.get("prompt")):
                 self.habits.record(datetime.datetime.now())
