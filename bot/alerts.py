@@ -64,8 +64,8 @@ async def send(bot, users, pieces):
             log.warning("Message not delivered to one person: %s", e or type(e).__name__)
             continue
         reached = True
-        # So "what does that mean?" makes sense to her.
-        bot.history[channel.id].append({"role": "assistant", "content": "\n".join(pieces)})
+        # So "what does that mean?" makes sense to her. Not as something she said in the conversation: after a few of those she only repeats them.
+        bot.notices[channel.id].append((datetime.datetime.now(datetime.timezone.utc), "\n".join(pieces)))
     return reached
 
 

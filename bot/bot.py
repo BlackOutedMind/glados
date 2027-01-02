@@ -51,6 +51,7 @@ TODO_NAMES = {t["function"]["name"] for t in TODO_TOOLS}
 CALENDAR_NAMES = {t["function"]["name"] for t in CALENDAR_TOOLS}
 HOME_MUSIC = {"play_music": "play", "stop_music": "stop", "now_playing": "playing", "set_volume": "volume",
               "skip_song": "skip", "clear_queue": "clear"}   # tool: path in music/
+NOTICES_FOR, NOTICE_LENGTH = datetime.timedelta(hours=12), 4000
 REPLYING = "\n(They are replying to "    # in front of the message that someone replies to
 MAX_FILE = 25 * 1024 * 1024
 
@@ -173,6 +174,7 @@ class Glados(commands.Bot):
         self.calls = {}
         self.meme_books = {}
         self.history = collections.defaultdict(lambda: collections.deque(maxlen=settings.history))
+        self.notices = collections.defaultdict(lambda: collections.deque(maxlen=3))   # alerts, reminders and digests, as (when, text)
         self.turns = collections.defaultdict(asyncio.Lock)   # one message at a time per channel
         self.wake = wake_pattern(settings.wake_words)
         self.minecraft = self.alerts = None
@@ -728,6 +730,15 @@ class Glados(commands.Bot):
 
     # Conversation
 
+    def recent_notices(self, channel):
+        """What she sent here by herself today, as background and not as her side of the conversation."""
+        now = self.now()
+        recent = [(when.astimezone(now.tzinfo), text) for when, text in self.notices.get(channel.id, ()) if now - when < NOTICES_FOR]
+        if not recent:
+            return []
+        return ["Automatic notices they already got from you, for when they ask about one. They know them, so never bring them up yourself:",
+                *(f"[{when:%A %H:%M}] {text[:NOTICE_LENGTH]}" for when, text in recent), "End of the notices."]
+
     def context(self, member, channel, spoken):
         """What is true right now, for the prompt. What changes most comes last, so more of it stays cached."""
         guild, now = getattr(member, "guild", None), self.now()
@@ -759,6 +770,7 @@ class Glados(commands.Bot):
             lines.append(f"This is the text channel {channel.name} on the server {guild.name}.")
         else:
             lines.append("This is a private conversation.")
+            lines += self.recent_notices(channel)
         week = ", ".join(f"{d:%A} {d:%d/%m}" for d in (now.date() + datetime.timedelta(days=i) for i in range(7)))
         lines.append(f"It is {now:%A %d/%m/%Y, %H:%M}, {self.settings.timezone_label}. The next seven days: {week}.")
         if spoken:
@@ -1157,6 +1169,7 @@ class Commands(commands.Cog):
     @commands.command(aliases=["esquece", "esquecer"])
     async def forget(self, ctx):
         self.bot.history.pop(ctx.channel.id, None)
+        self.bot.notices.pop(ctx.channel.id, None)
         await ctx.reply("This conversation never happened.")
 
     @commands.command(aliases=["minecraft", "mc"])

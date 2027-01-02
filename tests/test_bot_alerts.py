@@ -54,7 +54,7 @@ class AlertsTest(unittest.IsolatedAsyncioTestCase):
         user = types.SimpleNamespace(dm_channel=types.SimpleNamespace(id=5, send=send))
         self.http = aiohttp.ClientSession()
         self.addAsyncCleanup(self.http.close)
-        self.bot = types.SimpleNamespace(state=State(self.path), history=collections.defaultdict(list), http_session=self.http,
+        self.bot = types.SimpleNamespace(state=State(self.path), history=collections.defaultdict(list), notices=collections.defaultdict(list), http_session=self.http,
                                          is_ready=lambda: self.ready, get_user=lambda _: user, in_her_words=in_her_words)
         app = web.Application()
         app.router.add_post("/speak", speak)
@@ -78,7 +78,8 @@ class AlertsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.post(alert(severity="Critical")), (200, {"told": 1}))
         self.assertEqual(self.sent, ["How sad.\n🔴 DiskFull (instance: nas\\_1): The disk is 96% full."])
         self.assertEqual(self.spoken, ["How sad. The alert is: DiskFull."])
-        self.assertIn("DiskFull", self.bot.history[5][0]["content"])
+        self.assertIn("DiskFull", self.bot.notices[5][0][1])
+        self.assertFalse(self.bot.history)   # not something she said
         self.bot.state = State(self.path)   # also after a restart
         self.assertEqual(await self.post(alert()), (200, {"told": 0}))
         self.assertEqual(await self.post(alert("resolved")), (200, {"told": 1}))

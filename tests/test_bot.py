@@ -218,6 +218,15 @@ class Permissions(unittest.IsolatedAsyncioTestCase):
     async def run_tool(self, member, said, name, **arguments):
         return await self.bot.run_tool(member, self.channel, said, name, arguments)
 
+    async def test_notices_are_background_and_not_her_words(self):
+        channel = Fake(id=5)
+        self.bot.notices[5].append((NOW - datetime.timedelta(hours=13), "yesterday's"))
+        self.bot.notices[5].append((NOW - datetime.timedelta(hours=1), "The disk is full."))
+        self.assertIn("] The disk is full.", self.bot.context(Fake(guild=None, id=7), channel, False))
+        self.assertNotIn("yesterday's", self.bot.context(Fake(guild=None, id=7), channel, False))
+        self.assertNotIn("notices", self.bot.context(Fake(guild=None, id=7), Fake(id=6), False))
+        self.assertFalse(self.bot.history)
+
     async def test_todo_list_is_only_for_its_owner(self):
         s, asked = self.bot.settings, []
         s.todo_url, s.todo_token, s.todo_users = "http://todo", "x", {7}

@@ -38,7 +38,7 @@ class RemindersTest(unittest.IsolatedAsyncioTestCase):
             return self.words
 
         user = types.SimpleNamespace(dm_channel=types.SimpleNamespace(id=5, send=send))
-        self.bot = types.SimpleNamespace(history=collections.defaultdict(list), is_ready=lambda: self.ready, get_user=lambda _: user,
+        self.bot = types.SimpleNamespace(history=collections.defaultdict(list), notices=collections.defaultdict(list), is_ready=lambda: self.ready, get_user=lambda _: user,
                                          in_her_words=in_her_words)
         door = alerts.Alerts(self.bot, "", set(), {"critical"}, port=0, more={"/reminders": due.Reminders(self.bot, "secret", {7}).receive})
         await door.start()
@@ -54,7 +54,7 @@ class RemindersTest(unittest.IsolatedAsyncioTestCase):
     async def test_sends(self):
         self.assertEqual(await self.post({"text": "call *mom*", "note": "This was due today at 5 PM."}), (200, {"line": "How sad.", "sent": True}))
         self.assertEqual(self.sent, ["⏰ **call \\*mom\\***\n-# This was due today at 5 PM.\nHow sad."])
-        self.assertEqual(len(self.bot.history[5]), 1)
+        self.assertEqual(len(self.bot.notices[5]), 1)
 
     async def test_says_when_it_did_not_send(self):
         self.blocked = True

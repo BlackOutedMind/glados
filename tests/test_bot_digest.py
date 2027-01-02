@@ -35,7 +35,7 @@ class DigestTest(unittest.IsolatedAsyncioTestCase):
 
         user = types.SimpleNamespace(dm_channel=types.SimpleNamespace(id=5, send=send))
         state = types.SimpleNamespace(data={}, save=lambda: None)
-        self.bot = types.SimpleNamespace(history=collections.defaultdict(list), is_ready=lambda: self.ready, get_user=lambda _: user,
+        self.bot = types.SimpleNamespace(history=collections.defaultdict(list), notices=collections.defaultdict(list), is_ready=lambda: self.ready, get_user=lambda _: user,
                                          in_her_words=in_her_words, state=state)
         door = alerts.Alerts(self.bot, "", set(), {"critical"}, port=0, more={"/digest": morning.Digest(self.bot, "secret", {7}).receive})
         await door.start()
